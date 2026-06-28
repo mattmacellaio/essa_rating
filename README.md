@@ -17,6 +17,22 @@ Phase 3 — Classification
 
 ## Setup
 
+1. Install Python 3.11+
+
+```bash
+brew install pyenv
+pyenv install 3.11
+pyenv global 3.11
+```
+2. Create a virtual environment
+From the project root (/Users/mmacellaio/Code/essa_rating):
+
+```bash
+python3.11 -m venv .venv
+source .venv/bin/activate
+```
+3. Install dependencies
+
 ```bash
 pip install -e .
 # or
@@ -24,6 +40,8 @@ pip install -r requirements.txt
 
 cp .env.example .env
 # Set ANTHROPIC_API_KEY in .env
+# had to add pip pyarrow, fastparquet
+# also brew install libomp due to lacking xgboost, 32-bit Py on 64-bit system
 ```
 
 Optional: override the judge model (defaults to claude-opus-4-7):
@@ -38,6 +56,9 @@ Run each step in order:
 ```bash
 # 1. Scrape WWC (50 studies × 4 tiers = 200 total)
 python scripts/run_scraper.py
+# issues here: 
+# 1. not downloading the right PDfs. get these manually
+# 2. some studies have multiple measures included
 
 # 2. Extract metrics from PDFs via LLM
 python scripts/run_extraction.py

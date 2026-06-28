@@ -25,7 +25,29 @@ _SYSTEM_PROMPT = (_PROMPTS_DIR / "extractor_system.txt").read_text()
 _MERGE_PROMPT_TEMPLATE = (_PROMPTS_DIR / "extractor_merge.txt").read_text()
 
 _MODEL = "claude-sonnet-4-6"
-_MAX_TOKENS = 1024
+_MAX_TOKENS_CHUNK = 1024
+_MAX_TOKENS_MERGE = 4096
+
+
+def _parse_json_response(raw: str) -> dict:
+    """Extract a JSON object from an LLM response, tolerating prose and fences."""
+    raw = raw.strip()
+    # Fast path: already valid JSON
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError:
+        pass
+    # Strip markdown fences anywhere in the text
+    import re
+    fence_match = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", raw, re.DOTALL)
+    if fence_match:
+        return json.loads(fence_match.group(1))
+    # Find the outermost {...} block
+    start = raw.find("{")
+    end = raw.rfind("}")
+    if start != -1 and end != -1 and end > start:
+        return json.loads(raw[start : end + 1])
+    raise json.JSONDecodeError("No JSON object found in response", raw, 0)
 
 
 def _client() -> anthropic.Anthropic:
@@ -50,7 +72,7 @@ def _extract_chunk(client: anthropic.Anthropic, chunk: TextChunk, study_id: str)
 
     response = client.messages.create(
         model=_MODEL,
-        max_tokens=_MAX_TOKENS,
+        max_tokens=_MAX_TOKENS_CHUNK,
         system=[
             {
                 "type": "text",
@@ -62,13 +84,7 @@ def _extract_chunk(client: anthropic.Anthropic, chunk: TextChunk, study_id: str)
         messages=[{"role": "user", "content": user_content}],
     )
 
-    raw = response.content[0].text.strip()
-    # Strip accidental markdown fences
-    if raw.startswith("```"):
-        raw = raw.split("```")[1]
-        if raw.startswith("json"):
-            raw = raw[4:]
-    return json.loads(raw)
+    return _parse_json_response(response.content[0].text)
 
 
 # ---------------------------------------------------------------------------
@@ -83,7 +99,7 @@ def _merge_chunks(client: anthropic.Anthropic, chunk_jsons: list[dict], study_id
 
     response = client.messages.create(
         model=_MODEL,
-        max_tokens=_MAX_TOKENS,
+        max_tokens=_MAX_TOKENS_MERGE,
         system=[
             {
                 "type": "text",
@@ -94,12 +110,7 @@ def _merge_chunks(client: anthropic.Anthropic, chunk_jsons: list[dict], study_id
         messages=[{"role": "user", "content": user_content}],
     )
 
-    raw = response.content[0].text.strip()
-    if raw.startswith("```"):
-        raw = raw.split("```")[1]
-        if raw.startswith("json"):
-            raw = raw[4:]
-    merged = json.loads(raw)
+    merged = _parse_json_response(response.content[0].text)
     # Ensure study_id is preserved
     merged["study_id"] = study_id
     return merged
@@ -170,15 +181,14 @@ def extract_all(
             continue
 
         extractions: list[StudyExtraction] = []
-        for study_dir in sorted(tier_raw.iterdir()):
-            if not study_dir.is_dir():
-                continue
-            pdf_path = study_dir / "source.pdf"
-            if not pdf_path.exists():
-                print(f"  [SKIP] {tier}/{study_dir.name} — no PDF")
-                continue
+        studies_dir = tier_raw / "studies"
+        if not studies_dir.exists():
+            print(f"  [SKIP] {tier} — no studies/ directory")
+            continue
 
-            parsed = parse_pdf(pdf_path, study_id=study_dir.name)
+        for pdf_path in sorted(studies_dir.glob("*.pdf")):
+            study_id = pdf_path.stem
+            parsed = parse_pdf(pdf_path, study_id=study_id)
             extraction = extract_study(parsed, extracted_dir, tier)
             if extraction:
                 extractions.append(extraction)

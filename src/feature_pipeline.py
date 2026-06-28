@@ -66,6 +66,7 @@ def _load_validated_jsons(validated_dir: Path) -> pd.DataFrame:
         tier_label = _tier_label(tier)
         for json_path in sorted(tier_dir.glob("*.json")):
             record = json.loads(json_path.read_text())
+            record["file_name"] = json_path.name
             record[LABEL_COL] = tier_label
             records.append(record)
 
@@ -80,7 +81,7 @@ def _tier_label(tier: str) -> str:
         "tier1": ESSATier.TIER1.value,
         "tier2": ESSATier.TIER2.value,
         "tier3": ESSATier.TIER3.value,
-        "tier4": ESSATier.TIER4_DOES_NOT_MEET.value,
+        "tier4": ESSATier.NO_RATING.value,
     }
     return mapping[tier]
 
@@ -124,6 +125,26 @@ def build_feature_matrix(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.Series]:
 
 
 # ---------------------------------------------------------------------------
+# Validation export
+# ---------------------------------------------------------------------------
+
+RAW_FEATURE_COLS = (
+    ["file_name", LABEL_COL]
+    + BOOLEAN_COLS
+    + NUMERIC_COLS
+    + CATEGORICAL_COLS
+    + ["outcome_measures", "confidence_interval"]
+)
+
+
+def export_validation_csv(df: pd.DataFrame, out_path: Path) -> None:
+    """Write study file name and all extracted features to a CSV for manual review."""
+    cols = [c for c in RAW_FEATURE_COLS if c in df.columns]
+    df[cols].to_csv(out_path, index=False)
+    print(f"  Validation CSV written: {out_path} ({len(df)} rows, {len(cols)} columns)")
+
+
+# ---------------------------------------------------------------------------
 # Splits
 # ---------------------------------------------------------------------------
 
@@ -147,12 +168,17 @@ def _stratified_split(
 def make_splits(
     validated_dir: Path,
     splits_dir: Path,
+    validation_csv: Path | None = None,
 ) -> dict[str, tuple[pd.DataFrame, pd.Series]]:
     """Build feature matrix and write stratified splits to disk.
 
     Returns {split_name: (X, y)}.
     """
     df = _load_validated_jsons(validated_dir)
+
+    csv_path = validation_csv or splits_dir.parent / "features_validation.csv"
+    export_validation_csv(df, csv_path)
+
     X, y = build_feature_matrix(df)
 
     # First split off holdout (15%)

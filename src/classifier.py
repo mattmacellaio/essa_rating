@@ -143,7 +143,7 @@ def train_and_evaluate(
                     self._enc = enc
 
                 def predict(self, X):
-                    return self._enc.transform(self._m.predict(X))
+                    return self._m.predict(X)
 
                 def __getattr__(self, item):
                     return getattr(self._m, item)

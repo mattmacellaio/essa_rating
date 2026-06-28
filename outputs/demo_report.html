@@ -2,33 +2,32 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<title>ESSA Tier Classifier — Demo Report</title>
+<title>ESSA Tier Classifier — Performance Report</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
-  body{font-family:'Segoe UI',system-ui,sans-serif;background:#0f1117;color:#e0e0e0;line-height:1.6}
-  .hero{background:linear-gradient(135deg,#1a1a2e 0%,#16213e 50%,#0f3460 100%);padding:3rem 2rem;text-align:center}
-  .hero h1{font-size:2rem;color:#fff;margin-bottom:.5rem}
-  .hero p{color:#a0aec0;font-size:1rem}
+  body{font-family:'Segoe UI',system-ui,sans-serif;background:#ffffff;color:#1a202c;line-height:1.6}
+  .hero{background:linear-gradient(135deg,#ebf8ff 0%,#e9d8fd 100%);padding:3rem 2rem;text-align:center;border-bottom:1px solid #e2e8f0}
+  .hero h1{font-size:2rem;color:#1a202c;margin-bottom:.5rem}
+  .hero p{color:#4a5568;font-size:1rem}
   .badge{display:inline-block;padding:.25rem .75rem;border-radius:999px;font-size:.75rem;font-weight:700;margin:.25rem}
-  .badge-simulated{background:#744210;color:#fbd38d}
   .container{max-width:1200px;margin:0 auto;padding:2rem}
   .section{margin-bottom:3rem}
-  .section h2{font-size:1.25rem;font-weight:700;color:#90cdf4;border-bottom:1px solid #2d3748;padding-bottom:.5rem;margin-bottom:1.5rem}
+  .section h2{font-size:1.25rem;font-weight:700;color:#2b6cb0;border-bottom:1px solid #e2e8f0;padding-bottom:.5rem;margin-bottom:1.5rem}
   .grid-2{display:grid;grid-template-columns:1fr 1fr;gap:1.5rem}
   .grid-3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:1.5rem}
   @media(max-width:768px){.grid-2,.grid-3{grid-template-columns:1fr}}
-  .card{background:#1a202c;border:1px solid #2d3748;border-radius:12px;padding:1.5rem}
+  .card{background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;padding:1.5rem;box-shadow:0 1px 3px rgba(0,0,0,.06)}
   .card h3{font-size:.85rem;color:#718096;font-weight:600;letter-spacing:.05em;text-transform:uppercase;margin-bottom:.5rem}
-  .stat-big{font-size:2.5rem;font-weight:800;color:#63b3ed}
+  .stat-big{font-size:2.5rem;font-weight:800;color:#2b6cb0}
   .stat-label{font-size:.8rem;color:#718096;margin-top:.25rem}
   canvas{max-height:320px}
   .cm-table{width:100%;border-collapse:collapse;font-size:.78rem}
-  .cm-table th,.cm-table td{padding:.5rem .75rem;text-align:center;border:1px solid #2d3748}
-  .cm-table th{background:#2d3748;color:#a0aec0;font-weight:600}
-  .tag{display:inline-block;padding:.1rem .5rem;border-radius:4px;font-size:.72rem;font-weight:600;background:#2d3748;color:#90cdf4;margin-right:.25rem}
-  .highlight-card{border-color:#3182ce;background:#1a2744}
-  .footer{text-align:center;padding:2rem;color:#4a5568;font-size:.8rem;border-top:1px solid #2d3748}
+  .cm-table th,.cm-table td{padding:.5rem .75rem;text-align:center;border:1px solid #e2e8f0}
+  .cm-table th{background:#f7fafc;color:#4a5568;font-weight:600}
+  .tag{display:inline-block;padding:.1rem .5rem;border-radius:4px;font-size:.72rem;font-weight:600;background:#ebf8ff;color:#2b6cb0;margin-right:.25rem}
+  .highlight-card{border-color:#3182ce;background:#ebf8ff}
+  .footer{text-align:center;padding:2rem;color:#718096;font-size:.8rem;border-top:1px solid #e2e8f0}
 </style>
 </head>
 <body>
@@ -37,30 +36,30 @@
   <h1>ESSA Tier Classifier &mdash; Performance Report</h1>
   <p>Multiclass prediction of ESSA evidence tiers from extracted study features</p>
   <br>
-  <span class="badge badge-simulated">SIMULATED DATA</span>
-  <span class="badge" style="background:#1a365d;color:#90cdf4">seed=42</span>
-  <span class="badge" style="background:#1c4532;color:#9ae6b4">48 studies &bull; 60 per tier</span>
+  <span class="badge" style="background:#e9d8fd;color:#553c9a;border:1px solid #d6bcfa">Featured: Random Forest</span>
+  <span class="badge" style="background:#f0fff4;color:#276749;border:1px solid #9ae6b4">6 studies &bull; test split</span>
+  <span class="badge" style="background:#ebf8ff;color:#2b6cb0;border:1px solid #bee3f8">3 models compared</span>
 </div>
 
 <div class="container">
 
   <!-- KPI row -->
   <div class="section">
-    <h2>Summary Metrics &mdash; Best Model: Random Forest</h2>
+    <h2>Summary Metrics &mdash; Random Forest</h2>
     <div class="grid-3">
       <div class="card highlight-card">
         <h3>Macro F1 Score</h3>
-        <div class="stat-big">0.811</div>
-        <div class="stat-label">Average across all 4 tiers</div>
+        <div class="stat-big">0.225</div>
+        <div class="stat-label">Average across all tiers</div>
       </div>
       <div class="card highlight-card">
-        <h3>ROC-AUC (macro OvR)</h3>
-        <div class="stat-big">0.966</div>
-        <div class="stat-label">One-vs-rest multiclass</div>
+        <h3>Macro Precision</h3>
+        <div class="stat-big">0.188</div>
+        <div class="stat-label">Average across all tiers</div>
       </div>
       <div class="card highlight-card">
         <h3>Test Set Accuracy</h3>
-        <div class="stat-big">0.812</div>
+        <div class="stat-big">0.333</div>
         <div class="stat-label">Fraction correctly classified</div>
       </div>
     </div>
@@ -68,16 +67,9 @@
 
   <!-- Model comparison -->
   <div class="section">
-    <h2>Model Comparison</h2>
-    <div class="grid-2">
-      <div class="card">
-        <h3>Macro F1 by Model</h3>
-        <canvas id="modelF1Chart"></canvas>
-      </div>
-      <div class="card">
-        <h3>ROC-AUC by Model</h3>
-        <canvas id="modelAUCChart"></canvas>
-      </div>
+    <h2>Model Comparison &mdash; Macro F1 (Test Set)</h2>
+    <div class="card">
+      <canvas id="modelF1Chart" style="max-height:240px"></canvas>
     </div>
   </div>
 
@@ -100,11 +92,11 @@
   <div class="section">
     <h2>Confusion Matrix &mdash; Random Forest (Test Set)</h2>
     <div class="card">
-      <p style="font-size:.8rem;color:#718096;margin-bottom:1rem">Rows = true tier &nbsp;|&nbsp; Columns = predicted tier &nbsp;|&nbsp; Diagonal = correct predictions</p>
+      <p style="font-size:.8rem;color:#4a5568;margin-bottom:1rem">Rows = true tier &nbsp;|&nbsp; Columns = predicted tier &nbsp;|&nbsp; Diagonal = correct predictions</p>
       
 <table class="cm-table">
-  <thead><tr><th>True \ Pred</th><th>Tier 1 (Strong)</th><th>Tier 2 (Moderate)</th><th>Tier 3 (Promising)</th><th>Tier 4 (Does Not Meet)</th></tr></thead>
-  <tbody><tr><th>Tier 1 (Strong)</th><td style="background:rgb(40,40,255);color:#111;font-weight:700">11</td><td style="background:rgb(255,203,203);color:#111;font-weight:400">1</td><td style="background:rgb(255,220,220);color:#111;font-weight:400">0</td><td style="background:rgb(255,220,220);color:#111;font-weight:400">0</td></tr><tr><th>Tier 2 (Moderate)</th><td style="background:rgb(255,187,187);color:#111;font-weight:400">2</td><td style="background:rgb(89,89,255);color:#111;font-weight:700">8</td><td style="background:rgb(255,187,187);color:#111;font-weight:400">2</td><td style="background:rgb(255,220,220);color:#111;font-weight:400">0</td></tr><tr><th>Tier 3 (Promising)</th><td style="background:rgb(255,220,220);color:#111;font-weight:400">0</td><td style="background:rgb(255,187,187);color:#111;font-weight:400">2</td><td style="background:rgb(72,72,255);color:#111;font-weight:700">9</td><td style="background:rgb(255,203,203);color:#111;font-weight:400">1</td></tr><tr><th>Tier 4 (Does Not Meet)</th><td style="background:rgb(255,220,220);color:#111;font-weight:400">0</td><td style="background:rgb(255,220,220);color:#111;font-weight:400">0</td><td style="background:rgb(255,203,203);color:#111;font-weight:400">1</td><td style="background:rgb(40,40,255);color:#111;font-weight:700">11</td></tr></tbody>
+  <thead><tr><th>True \ Pred</th><th>Tier 1 (Strong)</th><th>Tier 2 (Moderate)</th><th>Tier 3 (Promising)</th><th>No Rating</th></tr></thead>
+  <tbody><tr><th>Tier 1 (Strong)</th><td style="background:rgb(40,40,255);color:#111;font-weight:700">1</td><td style="background:rgb(255,220,220);color:#111;font-weight:400">0</td><td style="background:rgb(255,220,220);color:#111;font-weight:400">0</td><td style="background:rgb(255,220,220);color:#111;font-weight:400">0</td></tr><tr><th>Tier 2 (Moderate)</th><td style="background:rgb(255,40,40);color:#111;font-weight:400">1</td><td style="background:rgb(40,40,255);color:#111;font-weight:700">1</td><td style="background:rgb(255,220,220);color:#111;font-weight:400">0</td><td style="background:rgb(255,220,220);color:#111;font-weight:400">0</td></tr><tr><th>Tier 3 (Promising)</th><td style="background:rgb(255,40,40);color:#111;font-weight:400">1</td><td style="background:rgb(255,40,40);color:#111;font-weight:400">1</td><td style="background:rgb(220,220,255);color:#111;font-weight:700">0</td><td style="background:rgb(255,220,220);color:#111;font-weight:400">0</td></tr><tr><th>No Rating</th><td style="background:rgb(255,40,40);color:#111;font-weight:400">1</td><td style="background:rgb(255,220,220);color:#111;font-weight:400">0</td><td style="background:rgb(255,220,220);color:#111;font-weight:400">0</td><td style="background:rgb(220,220,255);color:#111;font-weight:700">0</td></tr></tbody>
 </table>
     </div>
   </div>
@@ -119,14 +111,14 @@
 
   <!-- Class distribution -->
   <div class="section">
-    <h2>Dataset Class Distribution</h2>
+    <h2>Test Set Class Distribution</h2>
     <div class="grid-2">
       <div class="card">
-        <h3>Samples per Tier (Simulated)</h3>
+        <h3>Samples per Tier</h3>
         <canvas id="distChart"></canvas>
       </div>
       <div class="card" style="display:flex;flex-direction:column;gap:1rem;justify-content:center">
-        <div><div class="tag">Tier 1 (Strong)</div><div style="font-size:1.5rem;font-weight:700;color:#2ecc71">12</div><div style="color:#718096;font-size:.8rem">studies in test split</div></div><div><div class="tag">Tier 2 (Moderate)</div><div style="font-size:1.5rem;font-weight:700;color:#3498db">12</div><div style="color:#718096;font-size:.8rem">studies in test split</div></div><div><div class="tag">Tier 3 (Promising)</div><div style="font-size:1.5rem;font-weight:700;color:#e67e22">12</div><div style="color:#718096;font-size:.8rem">studies in test split</div></div><div><div class="tag">Tier 4 (Does Not Meet)</div><div style="font-size:1.5rem;font-weight:700;color:#e74c3c">12</div><div style="color:#718096;font-size:.8rem">studies in test split</div></div>
+        <div><div class="tag">Tier 1 (Strong)</div><div style="font-size:1.5rem;font-weight:700;color:#2ecc71">1</div><div style="color:#4a5568;font-size:.8rem">studies in test split</div></div><div><div class="tag">Tier 2 (Moderate)</div><div style="font-size:1.5rem;font-weight:700;color:#3498db">2</div><div style="color:#4a5568;font-size:.8rem">studies in test split</div></div><div><div class="tag">Tier 3 (Promising)</div><div style="font-size:1.5rem;font-weight:700;color:#e67e22">2</div><div style="color:#4a5568;font-size:.8rem">studies in test split</div></div><div><div class="tag">No Rating</div><div style="font-size:1.5rem;font-weight:700;color:#e74c3c">1</div><div style="color:#4a5568;font-size:.8rem">studies in test split</div></div>
       </div>
     </div>
   </div>
@@ -138,7 +130,7 @@
       
 <table class="cm-table">
   <thead><tr><th>Class</th><th>Precision</th><th>Recall</th><th>F1-Score</th><th>Support</th></tr></thead>
-  <tbody><tr><td style="text-align:left"><strong>Tier 1 (Strong)</strong></td><td>0.846</td><td>0.917</td><td>0.880</td><td>12</td></tr><tr><td style="text-align:left"><strong>Tier 2 (Moderate)</strong></td><td>0.727</td><td>0.667</td><td>0.696</td><td>12</td></tr><tr><td style="text-align:left"><strong>Tier 3 (Promising)</strong></td><td>0.750</td><td>0.750</td><td>0.750</td><td>12</td></tr><tr><td style="text-align:left"><strong>Tier 4 (Does Not Meet)</strong></td><td>0.917</td><td>0.917</td><td>0.917</td><td>12</td></tr><tr style="border-top:2px solid #4a5568"><td style="text-align:left"><strong>Macro avg</strong></td><td>0.810</td><td>0.812</td><td>0.811</td><td>48</td></tr><tr><td style="text-align:left"><strong>Weighted avg</strong></td><td>0.810</td><td>0.812</td><td>0.811</td><td>48</td></tr></tbody>
+  <tbody><tr><td style="text-align:left"><strong>Tier 1 (Strong)</strong></td><td>0.250</td><td>1.000</td><td>0.400</td><td>1</td></tr><tr><td style="text-align:left"><strong>Tier 2 (Moderate)</strong></td><td>0.500</td><td>0.500</td><td>0.500</td><td>2</td></tr><tr><td style="text-align:left"><strong>Tier 3 (Promising)</strong></td><td>0.000</td><td>0.000</td><td>0.000</td><td>2</td></tr><tr><td style="text-align:left"><strong>No Rating</strong></td><td>0.000</td><td>0.000</td><td>0.000</td><td>1</td></tr><tr style="border-top:2px solid #cbd5e0"><td style="text-align:left"><strong>Macro avg</strong></td><td>0.188</td><td>0.375</td><td>0.225</td><td>6</td></tr><tr><td style="text-align:left"><strong>Weighted avg</strong></td><td>0.208</td><td>0.333</td><td>0.233</td><td>6</td></tr></tbody>
 </table>
     </div>
   </div>
@@ -146,37 +138,20 @@
 </div>
 
 <div class="footer">
-  ESSA Tier Classifier &mdash; Demo outputs generated from simulated data &mdash; seed=42
+  ESSA Tier Classifier &mdash; Results from run_classifier.py &mdash; Featured model: Random Forest
 </div>
 
 <script>
-const darkGrid = { color: 'rgba(255,255,255,0.07)' };
-const darkTick = { color: '#718096' };
+const darkGrid = { color: 'rgba(0,0,0,0.07)' };
+const darkTick = { color: '#4a5568' };
 
 // Model F1 comparison
 new Chart(document.getElementById('modelF1Chart'), {
   type: 'bar',
   data: {
-    labels: ["Logistic Regression", "Random Forest"],
-    datasets: [{ label: 'Macro F1', data: [0.76, 0.811],
-      backgroundColor: ["#6c5ce7", "#00b894"], borderRadius: 6 }]
-  },
-  options: {
-    plugins: { legend: { display: false } },
-    scales: {
-      y: { min: 0, max: 1, grid: darkGrid, ticks: darkTick },
-      x: { grid: { display: false }, ticks: darkTick }
-    }
-  }
-});
-
-// Model ROC-AUC comparison
-new Chart(document.getElementById('modelAUCChart'), {
-  type: 'bar',
-  data: {
-    labels: ["Logistic Regression", "Random Forest"],
-    datasets: [{ label: 'ROC-AUC', data: [0.948, 0.966],
-      backgroundColor: ["#6c5ce7", "#00b894"], borderRadius: 6 }]
+    labels: ["XGBoost", "Logistic Regression", "Random Forest"],
+    datasets: [{ label: 'Macro F1', data: [0.225, 0.267, 0.225],
+      backgroundColor: ["#6c5ce7", "#00b894", "#fd79a8"], borderRadius: 6 }]
   },
   options: {
     plugins: { legend: { display: false } },
@@ -191,8 +166,8 @@ new Chart(document.getElementById('modelAUCChart'), {
 new Chart(document.getElementById('classF1Chart'), {
   type: 'bar',
   data: {
-    labels: ["Tier 1 (Strong)", "Tier 2 (Moderate)", "Tier 3 (Promising)", "Tier 4 (Does Not Meet)"],
-    datasets: [{ label: 'F1', data: [0.88, 0.696, 0.75, 0.917],
+    labels: ["Tier 1 (Strong)", "Tier 2 (Moderate)", "Tier 3 (Promising)", "No Rating"],
+    datasets: [{ label: 'F1', data: [0.4, 0.5, 0.0, 0.0],
       backgroundColor: ["#2ecc71", "#3498db", "#e67e22", "#e74c3c"], borderRadius: 6 }]
   },
   options: {
@@ -208,16 +183,16 @@ new Chart(document.getElementById('classF1Chart'), {
 new Chart(document.getElementById('precRecChart'), {
   type: 'bar',
   data: {
-    labels: ["Tier 1 (Strong)", "Tier 2 (Moderate)", "Tier 3 (Promising)", "Tier 4 (Does Not Meet)"],
+    labels: ["Tier 1 (Strong)", "Tier 2 (Moderate)", "Tier 3 (Promising)", "No Rating"],
     datasets: [
-      { label: 'Precision', data: [0.846, 0.727, 0.75, 0.917],
+      { label: 'Precision', data: [0.25, 0.5, 0.0, 0.0],
         backgroundColor: 'rgba(99,179,237,0.8)', borderRadius: 4 },
-      { label: 'Recall', data: [0.917, 0.667, 0.75, 0.917],
+      { label: 'Recall', data: [1.0, 0.5, 0.0, 0.0],
         backgroundColor: 'rgba(154,230,180,0.8)', borderRadius: 4 }
     ]
   },
   options: {
-    plugins: { legend: { labels: { color: '#a0aec0' } } },
+    plugins: { legend: { labels: { color: '#4a5568' } } },
     scales: {
       y: { min: 0, max: 1, grid: darkGrid, ticks: darkTick },
       x: { grid: { display: false }, ticks: { color: '#718096', maxRotation: 15 } }
@@ -229,8 +204,8 @@ new Chart(document.getElementById('precRecChart'), {
 new Chart(document.getElementById('fiChart'), {
   type: 'bar',
   data: {
-    labels: ["extraction_confidence_high", "study_design_Correlational", "primary_outcome_is_standardized", "study_design_QED", "extraction_confidence_low", "is_well_conducted", "is_multi_site", "study_design_RCT", "stat_significant_positive_effect", "effect_size", "p_value", "student_n"],
-    datasets: [{ label: 'Importance', data: [0.0215, 0.0265, 0.0267, 0.0298, 0.0317, 0.0334, 0.0368, 0.0487, 0.0506, 0.1122, 0.1265, 0.2778],
+    labels: ["outcome_national_standardized_test", "is_multi_site", "clustering_matches_analysis", "is_well_conducted", "outcome_state_test", "positive_effect_direction", "study_design_RCT", "stat_significant_positive_effect", "p_value", "study_design_QED", "effect_size", "student_n"],
+    datasets: [{ label: 'Importance', data: [0.0241, 0.0325, 0.0354, 0.0428, 0.0481, 0.053, 0.0789, 0.0914, 0.0953, 0.1001, 0.1144, 0.1889],
       backgroundColor: 'rgba(108,92,231,0.85)', borderRadius: 4 }]
   },
   options: {
@@ -238,7 +213,7 @@ new Chart(document.getElementById('fiChart'), {
     plugins: { legend: { display: false } },
     scales: {
       x: { grid: darkGrid, ticks: darkTick },
-      y: { grid: { display: false }, ticks: { color: '#a0aec0', font: { size: 11 } } }
+      y: { grid: { display: false }, ticks: { color: '#4a5568', font: { size: 11 } } }
     }
   }
 });
@@ -247,12 +222,12 @@ new Chart(document.getElementById('fiChart'), {
 new Chart(document.getElementById('distChart'), {
   type: 'doughnut',
   data: {
-    labels: ["Tier 1 (Strong)", "Tier 2 (Moderate)", "Tier 3 (Promising)", "Tier 4 (Does Not Meet)"],
-    datasets: [{ data: [12, 12, 12, 12],
-      backgroundColor: ["#2ecc71", "#3498db", "#e67e22", "#e74c3c"], borderWidth: 2, borderColor: '#1a202c' }]
+    labels: ["Tier 1 (Strong)", "Tier 2 (Moderate)", "Tier 3 (Promising)", "No Rating"],
+    datasets: [{ data: [1, 2, 2, 1],
+      backgroundColor: ["#2ecc71", "#3498db", "#e67e22", "#e74c3c"], borderWidth: 2, borderColor: '#ffffff' }]
   },
   options: {
-    plugins: { legend: { labels: { color: '#a0aec0', padding: 16 } } }
+    plugins: { legend: { labels: { color: '#4a5568', padding: 16 } } }
   }
 });
 </script>

@@ -1,288 +1,479 @@
 {
-  "seed": 42,
-  "n_per_tier": 60,
-  "n_features": 27,
+  "featured_model": "Random Forest",
   "class_labels": [
-    "Tier1",
-    "Tier2",
-    "Tier3",
-    "Tier4_DoesNotMeet"
+    "tier1",
+    "tier2",
+    "tier3",
+    "tier4"
   ],
-  "best_model": "Random Forest",
   "models": {
-    "Logistic Regression": {
-      "macro_f1": 0.76004329004329,
-      "roc_auc_macro": 0.9479166666666667,
-      "per_class_f1": {
-        "Tier1": 0.8571428571428571,
-        "Tier2": 0.6363636363636364,
-        "Tier3": 0.6666666666666666,
-        "Tier4_DoesNotMeet": 0.88
-      },
+    "XGBoost": {
+      "macro_f1": 0.225,
       "classification_report": {
-        "Tier1": {
-          "precision": 0.75,
+        "tier1": {
+          "precision": 0.25,
           "recall": 1.0,
-          "f1-score": 0.8571428571428571,
-          "support": 12.0
+          "f1-score": 0.4,
+          "support": 1.0
         },
-        "Tier2": {
-          "precision": 0.7,
-          "recall": 0.5833333333333334,
-          "f1-score": 0.6363636363636364,
-          "support": 12.0
+        "tier2": {
+          "precision": 0.5,
+          "recall": 0.5,
+          "f1-score": 0.5,
+          "support": 2.0
         },
-        "Tier3": {
-          "precision": 0.7777777777777778,
-          "recall": 0.5833333333333334,
-          "f1-score": 0.6666666666666666,
-          "support": 12.0
+        "tier3": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1-score": 0.0,
+          "support": 2.0
         },
-        "Tier4_DoesNotMeet": {
-          "precision": 0.8461538461538461,
-          "recall": 0.9166666666666666,
-          "f1-score": 0.88,
-          "support": 12.0
+        "tier4": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1-score": 0.0,
+          "support": 1.0
         },
-        "accuracy": 0.7708333333333334,
+        "accuracy": 0.3333333333333333,
         "macro avg": {
-          "precision": 0.768482905982906,
-          "recall": 0.7708333333333334,
-          "f1-score": 0.76004329004329,
-          "support": 48.0
+          "precision": 0.1875,
+          "recall": 0.375,
+          "f1-score": 0.225,
+          "support": 6.0
         },
         "weighted avg": {
-          "precision": 0.768482905982906,
-          "recall": 0.7708333333333334,
-          "f1-score": 0.76004329004329,
-          "support": 48.0
+          "precision": 0.20833333333333334,
+          "recall": 0.3333333333333333,
+          "f1-score": 0.2333333333333333,
+          "support": 6.0
         }
       },
       "confusion_matrix": [
         [
-          12,
+          1,
           0,
           0,
           0
         ],
         [
-          4,
-          7,
           1,
+          1,
+          0,
           0
         ],
         [
+          1,
+          1,
           0,
-          3,
-          7,
-          2
+          0
         ],
         [
-          0,
-          0,
           1,
-          11
+          0,
+          0,
+          0
         ]
       ],
       "top_features": [
         {
           "feature": "stat_significant_positive_effect",
-          "importance": 0.7176475385743806
-        },
-        {
-          "feature": "primary_outcome_is_standardized",
-          "importance": 0.6441835189449194
-        },
-        {
-          "feature": "clustering_matches_analysis",
-          "importance": 0.6057291244362305
+          "importance": 0.346244215965271
         },
         {
           "feature": "study_design_QED",
-          "importance": 0.5961285856781009
-        },
-        {
-          "feature": "extraction_confidence_low",
-          "importance": 0.5185591691851409
-        },
-        {
-          "feature": "clustering_level_student",
-          "importance": 0.5115324257890418
-        },
-        {
-          "feature": "clustering_level_Unknown",
-          "importance": 0.511514960754292
+          "importance": 0.23411570489406586
         },
         {
           "feature": "is_well_conducted",
-          "importance": 0.4984086139321252
+          "importance": 0.10779717564582825
+        },
+        {
+          "feature": "clustering_level_class",
+          "importance": 0.10316217690706253
+        },
+        {
+          "feature": "is_multi_site",
+          "importance": 0.09933895617723465
+        },
+        {
+          "feature": "student_n",
+          "importance": 0.036551475524902344
         },
         {
           "feature": "effect_size",
-          "importance": 0.48136282555546306
-        },
-        {
-          "feature": "study_design_RCT",
-          "importance": 0.46443667423554413
-        },
-        {
-          "feature": "study_design_Correlational",
-          "importance": 0.4574874372651715
+          "importance": 0.03409713879227638
         },
         {
           "feature": "p_value",
-          "importance": 0.4558469253043396
+          "importance": 0.022502893581986427
         },
         {
-          "feature": "positive_effect_direction",
-          "importance": 0.44559952469582986
+          "feature": "clustering_level_student",
+          "importance": 0.005558397155255079
+        },
+        {
+          "feature": "outcome_national_standardized_test",
+          "importance": 0.004889552481472492
+        },
+        {
+          "feature": "clustering_level_school",
+          "importance": 0.003952451050281525
+        },
+        {
+          "feature": "primary_outcome_is_standardized",
+          "importance": 0.0009698152425698936
         },
         {
           "feature": "outcome_state_test",
-          "importance": 0.4043635529668361
+          "importance": 0.0008200510055758059
+        },
+        {
+          "feature": "study_design_nan",
+          "importance": 0.0
+        },
+        {
+          "feature": "study_design_RCT",
+          "importance": 0.0
+        },
+        {
+          "feature": "positive_effect_direction",
+          "importance": 0.0
         },
         {
           "feature": "outcome_other",
-          "importance": 0.37356073277514484
+          "importance": 0.0
+        },
+        {
+          "feature": "extraction_confidence_nan",
+          "importance": 0.0
+        },
+        {
+          "feature": "extraction_confidence_medium",
+          "importance": 0.0
+        },
+        {
+          "feature": "extraction_confidence_low",
+          "importance": 0.0
         }
-      ]
-    },
-    "Random Forest": {
-      "macro_f1": 0.8105797101449275,
-      "roc_auc_macro": 0.9655671296296295,
+      ],
       "per_class_f1": {
-        "Tier1": 0.88,
-        "Tier2": 0.6956521739130435,
-        "Tier3": 0.75,
-        "Tier4_DoesNotMeet": 0.9166666666666666
-      },
+        "tier1": 0.4,
+        "tier2": 0.5,
+        "tier3": 0.0,
+        "tier4": 0.0
+      }
+    },
+    "Logistic Regression": {
+      "macro_f1": 0.26666666666666666,
       "classification_report": {
-        "Tier1": {
-          "precision": 0.8461538461538461,
-          "recall": 0.9166666666666666,
-          "f1-score": 0.88,
-          "support": 12.0
+        "tier1": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1-score": 0.0,
+          "support": 1.0
         },
-        "Tier2": {
-          "precision": 0.7272727272727273,
-          "recall": 0.6666666666666666,
-          "f1-score": 0.6956521739130435,
-          "support": 12.0
+        "tier2": {
+          "precision": 1.0,
+          "recall": 0.5,
+          "f1-score": 0.6666666666666666,
+          "support": 2.0
         },
-        "Tier3": {
-          "precision": 0.75,
-          "recall": 0.75,
-          "f1-score": 0.75,
-          "support": 12.0
+        "tier3": {
+          "precision": 0.3333333333333333,
+          "recall": 0.5,
+          "f1-score": 0.4,
+          "support": 2.0
         },
-        "Tier4_DoesNotMeet": {
-          "precision": 0.9166666666666666,
-          "recall": 0.9166666666666666,
-          "f1-score": 0.9166666666666666,
-          "support": 12.0
+        "tier4": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1-score": 0.0,
+          "support": 1.0
         },
-        "accuracy": 0.8125,
+        "accuracy": 0.3333333333333333,
         "macro avg": {
-          "precision": 0.81002331002331,
-          "recall": 0.8124999999999999,
-          "f1-score": 0.8105797101449275,
-          "support": 48.0
+          "precision": 0.3333333333333333,
+          "recall": 0.25,
+          "f1-score": 0.26666666666666666,
+          "support": 6.0
         },
         "weighted avg": {
-          "precision": 0.81002331002331,
-          "recall": 0.8125,
-          "f1-score": 0.8105797101449275,
-          "support": 48.0
+          "precision": 0.4444444444444444,
+          "recall": 0.3333333333333333,
+          "f1-score": 0.35555555555555557,
+          "support": 6.0
         }
       },
       "confusion_matrix": [
         [
-          11,
+          0,
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          1,
+          1,
+          0
+        ],
+        [
+          1,
+          0,
+          1,
+          0
+        ],
+        [
+          1,
+          0,
+          0,
+          0
+        ]
+      ],
+      "top_features": [
+        {
+          "feature": "stat_significant_positive_effect",
+          "importance": 0.5792824073709986
+        },
+        {
+          "feature": "is_well_conducted",
+          "importance": 0.49288597289272906
+        },
+        {
+          "feature": "study_design_RCT",
+          "importance": 0.48471969498728246
+        },
+        {
+          "feature": "outcome_state_test",
+          "importance": 0.4438692366327635
+        },
+        {
+          "feature": "study_design_QED",
+          "importance": 0.4040892100781881
+        },
+        {
+          "feature": "positive_effect_direction",
+          "importance": 0.38055352349327354
+        },
+        {
+          "feature": "clustering_level_class",
+          "importance": 0.3539442705817201
+        },
+        {
+          "feature": "is_multi_site",
+          "importance": 0.28575252457075784
+        },
+        {
+          "feature": "clustering_level_school",
+          "importance": 0.2775907638775455
+        },
+        {
+          "feature": "extraction_confidence_low",
+          "importance": 0.27538450412410476
+        },
+        {
+          "feature": "outcome_other",
+          "importance": 0.26032496199865046
+        },
+        {
+          "feature": "effect_size",
+          "importance": 0.2531192265563026
+        },
+        {
+          "feature": "clustering_level_student",
+          "importance": 0.22970124343791384
+        },
+        {
+          "feature": "primary_outcome_is_standardized",
+          "importance": 0.19746769222460736
+        },
+        {
+          "feature": "clustering_matches_analysis",
+          "importance": 0.1561882228349692
+        },
+        {
+          "feature": "extraction_confidence_medium",
+          "importance": 0.15161131552883259
+        },
+        {
+          "feature": "outcome_national_standardized_test",
+          "importance": 0.10302762846450075
+        },
+        {
+          "feature": "p_value",
+          "importance": 0.07401831212674662
+        },
+        {
+          "feature": "clustering_level_district",
+          "importance": 0.030753813800258108
+        },
+        {
+          "feature": "student_n",
+          "importance": 0.00018747594067468543
+        }
+      ],
+      "per_class_f1": {
+        "tier1": 0.0,
+        "tier2": 0.6666666666666666,
+        "tier3": 0.4,
+        "tier4": 0.0
+      }
+    },
+    "Random Forest": {
+      "macro_f1": 0.225,
+      "classification_report": {
+        "tier1": {
+          "precision": 0.25,
+          "recall": 1.0,
+          "f1-score": 0.4,
+          "support": 1.0
+        },
+        "tier2": {
+          "precision": 0.5,
+          "recall": 0.5,
+          "f1-score": 0.5,
+          "support": 2.0
+        },
+        "tier3": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1-score": 0.0,
+          "support": 2.0
+        },
+        "tier4": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1-score": 0.0,
+          "support": 1.0
+        },
+        "accuracy": 0.3333333333333333,
+        "macro avg": {
+          "precision": 0.1875,
+          "recall": 0.375,
+          "f1-score": 0.225,
+          "support": 6.0
+        },
+        "weighted avg": {
+          "precision": 0.20833333333333334,
+          "recall": 0.3333333333333333,
+          "f1-score": 0.2333333333333333,
+          "support": 6.0
+        }
+      },
+      "confusion_matrix": [
+        [
+          1,
+          0,
+          0,
+          0
+        ],
+        [
+          1,
           1,
           0,
           0
         ],
         [
-          2,
-          8,
-          2,
+          1,
+          1,
+          0,
           0
         ],
         [
-          0,
-          2,
-          9,
-          1
-        ],
-        [
-          0,
-          0,
           1,
-          11
+          0,
+          0,
+          0
         ]
       ],
       "top_features": [
         {
           "feature": "student_n",
-          "importance": 0.2777955999755215
-        },
-        {
-          "feature": "p_value",
-          "importance": 0.12650070569657113
+          "importance": 0.18890763140753278
         },
         {
           "feature": "effect_size",
-          "importance": 0.11224711074180715
-        },
-        {
-          "feature": "stat_significant_positive_effect",
-          "importance": 0.05060454047587577
-        },
-        {
-          "feature": "study_design_RCT",
-          "importance": 0.04865651852415359
-        },
-        {
-          "feature": "is_multi_site",
-          "importance": 0.0367630062429738
-        },
-        {
-          "feature": "is_well_conducted",
-          "importance": 0.03336180323500143
-        },
-        {
-          "feature": "extraction_confidence_low",
-          "importance": 0.031661533815116265
+          "importance": 0.11439934508308433
         },
         {
           "feature": "study_design_QED",
-          "importance": 0.02979358522297757
+          "importance": 0.10012862415971313
         },
         {
-          "feature": "primary_outcome_is_standardized",
-          "importance": 0.02668019362859604
+          "feature": "p_value",
+          "importance": 0.09526077164496113
         },
         {
-          "feature": "study_design_Correlational",
-          "importance": 0.026529830708117624
+          "feature": "stat_significant_positive_effect",
+          "importance": 0.09136066137877367
         },
         {
-          "feature": "extraction_confidence_high",
-          "importance": 0.02154685288835441
-        },
-        {
-          "feature": "clustering_matches_analysis",
-          "importance": 0.020651574976633284
+          "feature": "study_design_RCT",
+          "importance": 0.07892749472218026
         },
         {
           "feature": "positive_effect_direction",
-          "importance": 0.01955083766867838
+          "importance": 0.05297751098478684
         },
         {
           "feature": "outcome_state_test",
-          "importance": 0.018757760927244044
+          "importance": 0.04809358430076242
+        },
+        {
+          "feature": "is_well_conducted",
+          "importance": 0.0427877320394187
+        },
+        {
+          "feature": "clustering_matches_analysis",
+          "importance": 0.0354151433711172
+        },
+        {
+          "feature": "is_multi_site",
+          "importance": 0.03249312300508067
+        },
+        {
+          "feature": "outcome_national_standardized_test",
+          "importance": 0.024134464136802123
+        },
+        {
+          "feature": "clustering_level_class",
+          "importance": 0.022111451807181742
+        },
+        {
+          "feature": "primary_outcome_is_standardized",
+          "importance": 0.02133383918059436
+        },
+        {
+          "feature": "clustering_level_school",
+          "importance": 0.02005929012127266
+        },
+        {
+          "feature": "clustering_level_student",
+          "importance": 0.014847423137489294
+        },
+        {
+          "feature": "extraction_confidence_medium",
+          "importance": 0.006436773895028514
+        },
+        {
+          "feature": "extraction_confidence_low",
+          "importance": 0.005162858189790818
+        },
+        {
+          "feature": "outcome_other",
+          "importance": 0.003959949003851782
+        },
+        {
+          "feature": "clustering_level_district",
+          "importance": 0.0012023284305776086
         }
-      ]
+      ],
+      "per_class_f1": {
+        "tier1": 0.4,
+        "tier2": 0.5,
+        "tier3": 0.0,
+        "tier4": 0.0
+      }
     }
   }
 }

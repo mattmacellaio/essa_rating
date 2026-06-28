@@ -150,15 +150,13 @@ def validate_all(
         validated_studies: list[ValidatedStudy] = []
         for json_path in sorted(tier_extracted.glob("*.json")):
             study_id = json_path.stem
-            pdf_path = raw_dir / tier / study_id / "source.pdf"
+            pdf_path = raw_dir / tier / "studies" / f"{study_id}.pdf"
 
             if pdf_path.exists():
                 parsed = parse_pdf(pdf_path, study_id)
                 study_text = parsed.full_text
             else:
-                # Fall back to detail HTML text if no PDF
-                html_path = raw_dir / tier / study_id / "detail.html"
-                study_text = html_path.read_text(errors="replace") if html_path.exists() else ""
+                study_text = ""
 
             result = validate_study(
                 study_text=study_text,

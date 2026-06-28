@@ -1,0 +1,39 @@
+file_name,wwc_tier,is_well_conducted,primary_outcome_is_standardized,stat_significant_positive_effect,clustering_matches_analysis,is_multi_site,positive_effect_direction,student_n,effect_size,p_value,study_design,clustering_level,extraction_confidence,outcome_measures,confidence_interval
+ED611772.json,tier1,True,False,True,True,True,True,3835,,0.001,RCT,student,low,['other'],"[1.0, 5.1]"
+ED619756.json,tier1,True,False,True,True,True,True,1154,0.65,0.001,RCT,school,low,['other'],
+ED627889.json,tier1,True,False,True,True,False,True,1850,0.24,0.001,RCT,student,low,['other'],
+ED656217.json,tier1,True,False,True,True,True,True,1645,0.6,0.001,RCT,class,medium,['other'],"[0.51, 0.71]"
+ED672510.json,tier1,True,True,True,True,True,True,1777,0.052,0.05,RCT,class,low,"['national_standardized_test', 'other']",
+ai23-769.json,tier1,True,True,True,True,True,True,2870,0.12,0.05,RCT,school,low,"['state_test', 'national_standardized_test', 'other']",
+edfp_a_00379.json,tier1,True,True,True,,True,True,3758,,0.001,RCT,school,low,"['national_standardized_test', 'other']",
+starkey2022.json,tier1,True,False,True,True,True,True,371,0.52,0.0001,RCT,class,low,['other'],"[0.309, 0.73]"
+ED610166.json,tier2,,False,True,True,False,True,2283,0.23,,RCT,school,low,['other'],
+ED612630.json,tier2,True,False,True,True,True,True,112764,,,QED,student,low,"['state_test', 'other']",
+ED612887.json,tier2,True,False,True,True,False,True,8726,,,QED,student,low,['other'],
+ED613865.json,tier2,True,True,True,True,True,True,1084,0.4,0.001,QED,student,low,['state_test'],
+ED615645.json,tier2,True,False,True,True,True,True,68713,,0.05,QED,student,low,['other'],"[2, 93]"
+ED616798.json,tier2,True,True,True,True,True,True,814,0.98,0.001,QED,school,low,"['state_test', 'other']",
+ED625873.json,tier2,True,False,True,True,True,True,616000,,0.001,QED,school,low,['other'],
+ED641334.json,tier2,True,True,True,True,True,True,6759,0.12,0.001,QED,school,low,"['state_test', 'national_standardized_test', 'other']",
+ED677055.json,tier2,True,True,True,True,True,True,79084,0.22,0.001,QED,district,low,"['state_test', 'national_standardized_test', 'other']",
+EJ1494460.json,tier2,True,False,True,True,True,True,472470,0.17,0.001,QED,school,low,"['state_test', 'other']",
+CUNY-ACE-RCT-Year-2-Interim-Study-Report-March-2021-FINAL.json,tier3,True,False,True,True,False,True,570,0.433,0.001,RCT,student,medium,['other'],
+ED603994.json,tier3,True,False,True,True,True,True,52,0.9,0.002,RCT,student,low,['other'],
+ED610306.json,tier3,True,False,True,True,True,True,186,0.66,0.0001,RCT,school,low,['other'],
+ED611007.json,tier3,True,False,True,True,True,True,250,0.72,0.001,RCT,student,low,['other'],"[0.46, 0.97]"
+ED612238.json,tier3,,False,True,True,False,True,140,1.12,0.032,RCT,student,low,['other'],
+ED624239.json,tier3,,False,True,True,False,True,6801,,0.05,QED,student,low,['other'],
+EJ1129864.json,tier3,True,True,True,False,True,True,40,1.66,0.015,QED,school,low,"['national_standardized_test', 'other']",
+Fostering-Opportunities-JeffCo-Report-Final-Results.json,tier3,True,False,True,True,False,True,242,0.07,0.02,RCT,student,low,['other'],
+SRI-EDU_SI-Technical-Report_vF.json,tier3,True,False,True,True,False,True,2177,0.44,0.01,QED,student,low,['other'],
+Teaching young multilingual learners  impacts of a professional learning programme on teachers  practices and students  language and literacy skills.json,tier3,True,True,True,True,True,True,310,0.3,0.02,RCT,school,low,"['national_standardized_test', 'other']","[0.72, 8.79]"
+1-s2.0-S0360131523002403-main.json,tier4,True,False,True,True,True,True,1727,0.18,0.03,RCT,school,low,"['national_standardized_test', 'other']",
+1-s2.0-S1560429226002623-main.json,tier4,True,False,True,False,True,True,257,0.41,0.05,RCT,class,low,['other'],
+ED628971.json,tier4,False,True,False,True,True,False,4733,0.03,0.53,RCT,school,low,"['state_test', 'national_standardized_test', 'other']",
+ED629714.json,tier4,False,True,False,True,True,False,192911,,0.001,QED,school,low,"['state_test', 'other']",
+ED630781.json,tier4,True,True,True,True,True,True,5991,0.1,0.011,RCT,school,low,"['state_test', 'other']",
+ED638494.json,tier4,True,False,True,True,True,True,2035,0.24,0.001,RCT,school,low,"['state_test', 'national_standardized_test', 'other']",
+ED674069.json,tier4,True,True,False,True,True,True,939,0.03,,RCT,school,low,"['national_standardized_test', 'other']",
+EJ1422511.json,tier4,False,False,False,True,True,False,126,,,RCT,student,low,['other'],
+s11121-022-01459-0.json,tier4,True,False,False,True,True,False,16025,-0.001,0.41,QED,school,low,['other'],"[-0.003, 0.002]"
+vaughn-et-al-2025-the-efficacy-of-a-content-area-reading-comprehension-intervention-for-students-with-disabilities.json,tier4,False,False,False,True,True,True,807,0.07,0.32,RCT,class,low,['other'],"[-0.07, 0.22]"
