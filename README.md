@@ -54,14 +54,17 @@ ESSA_JUDGE_MODEL=claude-sonnet-4-6
 Run each step in order:
 
 ```bash
-# 1. Scrape WWC (50 studies × 4 tiers = 200 total)
+# 1. Scrape WWC (50 studies × 4 tiers = 200 total), including per-outcome tiers
 python scripts/run_scraper.py
-# issues here: 
-# 1. not downloading the right PDfs. get these manually
-# 2. some studies have multiple measures included
+# single study:      python scripts/run_scraper.py --study-url https://ies.ed.gov/ncee/WWC/Study/89343 --tier tier2
+# re-parse saved:    python scripts/run_scraper.py --findings-only
+# check a saved page: python scripts/run_scraper.py --html page.html
+# known issue: not always downloading the right PDFs; put manual PDFs in
+# data/raw/<tier>/studies/<wwc_id or ERIC id>.pdf so they match findings.json
 
-# 2. Extract metrics from PDFs via LLM
-python scripts/run_extraction.py
+# 2. Extract metrics per outcome via LLM (abstract outcome count is checked
+#    against the Findings tab; mismatches are logged and kept)
+python scripts/run_extraction.py [--study-ids 89343]
 
 # 3. Validate extractions with LLM-as-judge
 python scripts/run_validation.py
@@ -78,16 +81,37 @@ python scripts/run_classifier.py --holdout
 
 All scripts accept `--tiers tier1 tier2 ...` to run on a subset of tiers.
 
+## Per-outcome tiers
+
+A study usually reports several outcome findings (measure × timepoint × sample),
+and WWC rates each one separately. The pipeline works at that level:
+
+1. **Scraper** parses the study page's Findings tab. Each row's ESSA tier comes
+   from its "Evidence tier" cell (empty cell = no tier = `tier4`). If the page
+   has no Evidence tier column, every row gets the Review Details rating.
+   Rows under "Show Supplemental Findings" are dropped unless
+   `--include-supplemental` is passed. Output: `raw/<tier>/<study_id>/findings.json`.
+2. **Extraction** counts the outcomes the abstract reports and compares that
+   with the Findings count (stored as `outcome_count_check` on every record),
+   then extracts metrics separately for each Findings row.
+3. **Outputs** go to `extracted/<tier>/<study_id>_<outcome_id>.json`, where
+   `<tier>` is the outcome's own tier. Validation and features read that
+   layout, so the classifier trains on one row per outcome. Splits are grouped
+   by `study_id` so a study's outcomes never straddle train and test.
+
 ## Directory Layout
 
 ```
 data/
-  raw/<tier>/<study_id>/
+  raw/<tier>/<study_id>/              # <tier> = WWC search tier, <study_id> = WWC id
     detail.html         # WWC detail page
     source.pdf          # or source_link.txt
     metadata.json
-  extracted/<tier>/<study_id>.json    # LLM extraction output
-  validated/<tier>/<study_id>.json    # judge-validated output
+    findings.json       # one entry per outcome with its ESSA tier
+  raw/<tier>/studies/<id>.pdf         # manually downloaded PDFs (WWC or ERIC id)
+  extracted/<tier>/<study_id>_<outcome_id>.json   # <tier> = the outcome's tier
+  extracted/_studies/<study_id>.json             # outcome count check per study
+  validated/<tier>/<study_id>_<outcome_id>.json   # judge-validated output
   validated/flagged_studies.txt       # "flag" verdict studies (included but logged)
   splits/{train,test,holdout}/
     X.parquet
@@ -96,6 +120,7 @@ data/
 src/
   schema.py             # Pydantic models
   scraper.py            # WWC scraper (Steps 2.1–2.2)
+  wwc_findings.py       # Findings tab → per-outcome ESSA tiers
   pdf_parser.py         # pdfplumber + semantic chunker
   extractor.py          # LLM extraction + merge (Step 2.3)
   validator.py          # LLM-as-judge (Step 2.4)
@@ -103,6 +128,7 @@ src/
   classifier.py         # Phase 3 — multiclass classifier
 
 prompts/
+  extractor_outcomes.txt   # abstract outcome count
   extractor_system.txt
   extractor_merge.txt
   judge_system.txt

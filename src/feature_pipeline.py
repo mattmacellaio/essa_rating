@@ -1,7 +1,11 @@
 """Feature matrix construction and train/test/holdout splits — Step 2.5.
 
-Loads validated JSONs, builds a feature DataFrame, and writes stratified
+Loads validated per-outcome JSONs (validated/<tier>/<study_id>_<outcome_id>.json),
+builds a feature DataFrame with one row per outcome, and writes stratified
 splits to data/splits/{train,test,holdout}/.
+
+Splits are grouped by study_id so that the outcomes of one study never land in
+both train and test (they share design, sample and text, which would leak).
 """
 
 from __future__ import annotations
@@ -11,15 +15,15 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from sklearn.model_selection import StratifiedShuffleSplit
+from sklearn.model_selection import StratifiedGroupKFold, StratifiedShuffleSplit
 
-from .schema import ESSATier
 
 # ---------------------------------------------------------------------------
 # Feature definitions
 # ---------------------------------------------------------------------------
 
 LABEL_COL = "wwc_tier"
+GROUP_COL = "study_id"
 
 # Categorical fields to one-hot encode
 CATEGORICAL_COLS = [
@@ -67,7 +71,11 @@ def _load_validated_jsons(validated_dir: Path) -> pd.DataFrame:
         for json_path in sorted(tier_dir.glob("*.json")):
             record = json.loads(json_path.read_text())
             record["file_name"] = json_path.name
+            # Label = the folder, i.e. this outcome's own ESSA tier.
             record[LABEL_COL] = tier_label
+            record.setdefault("outcome_id", None)
+            if not record.get(GROUP_COL):
+                record[GROUP_COL] = json_path.stem.split("_", 1)[0]
             records.append(record)
 
     if not records:
@@ -77,13 +85,11 @@ def _load_validated_jsons(validated_dir: Path) -> pd.DataFrame:
 
 
 def _tier_label(tier: str) -> str:
-    mapping = {
-        "tier1": ESSATier.TIER1.value,
-        "tier2": ESSATier.TIER2.value,
-        "tier3": ESSATier.TIER3.value,
-        "tier4": ESSATier.NO_RATING.value,
-    }
-    return mapping[tier]
+    # Labels are the folder names (tier1..tier4); generate_demo_outputs.py keys
+    # its display names and colours on these.
+    if tier not in {"tier1", "tier2", "tier3", "tier4"}:
+        raise ValueError(f"unknown tier folder: {tier}")
+    return tier
 
 
 # ---------------------------------------------------------------------------
@@ -129,7 +135,7 @@ def build_feature_matrix(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.Series]:
 # ---------------------------------------------------------------------------
 
 RAW_FEATURE_COLS = (
-    ["file_name", LABEL_COL]
+    ["file_name", GROUP_COL, "outcome_id", "outcome_label", "tier_source", LABEL_COL]
     + BOOLEAN_COLS
     + NUMERIC_COLS
     + CATEGORICAL_COLS
@@ -153,8 +159,20 @@ def _stratified_split(
     y: pd.Series,
     test_size: float,
     random_state: int,
+    groups: pd.Series | None = None,
 ) -> tuple[pd.DataFrame, pd.Series, pd.DataFrame, pd.Series]:
-    """Single stratified split into (A, B)."""
+    """Single stratified split into (A, B), keeping each group on one side.
+
+    With groups, uses one fold of StratifiedGroupKFold (n_splits ≈ 1/test_size).
+    Falls back to an ungrouped stratified split when there are too few groups.
+    """
+    if groups is not None and groups.nunique() < len(groups):
+        n_splits = max(2, round(1 / test_size))
+        if groups.nunique() >= n_splits:
+            sgkf = StratifiedGroupKFold(n_splits=n_splits, shuffle=True, random_state=random_state)
+            train_idx, test_idx = next(sgkf.split(X, y, groups))
+            return X.iloc[train_idx], y.iloc[train_idx], X.iloc[test_idx], y.iloc[test_idx]
+        print(f"  [WARN] only {groups.nunique()} studies; falling back to ungrouped split")
     sss = StratifiedShuffleSplit(n_splits=1, test_size=test_size, random_state=random_state)
     train_idx, test_idx = next(sss.split(X, y))
     return (
@@ -180,14 +198,19 @@ def make_splits(
     export_validation_csv(df, csv_path)
 
     X, y = build_feature_matrix(df)
+    groups = df[GROUP_COL].astype(str)
 
     # First split off holdout (15%)
     holdout_frac = SPLIT_RATIOS["holdout"]
-    X_main, y_main, X_holdout, y_holdout = _stratified_split(X, y, holdout_frac, RANDOM_STATE)
+    X_main, y_main, X_holdout, y_holdout = _stratified_split(
+        X, y, holdout_frac, RANDOM_STATE, groups
+    )
 
     # Then split remaining into train (82.35% of main ≈ 70% overall) and test
     test_of_main = SPLIT_RATIOS["test"] / (SPLIT_RATIOS["train"] + SPLIT_RATIOS["test"])
-    X_train, y_train, X_test, y_test = _stratified_split(X_main, y_main, test_of_main, RANDOM_STATE)
+    X_train, y_train, X_test, y_test = _stratified_split(
+        X_main, y_main, test_of_main, RANDOM_STATE, groups.loc[X_main.index]
+    )
 
     splits = {
         "train": (X_train, y_train),

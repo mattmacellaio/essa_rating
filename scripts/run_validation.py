@@ -39,11 +39,11 @@ def main():
     )
 
     total = sum(len(v) for v in results.values())
-    print(f"\nDone. Total validated studies: {total}")
+    print(f"\nDone. Total validated outcomes: {total}")
     flagged_log = DATA_DIR / "validated" / "flagged_studies.txt"
     if flagged_log.exists():
         flagged = flagged_log.read_text().strip().splitlines()
-        print(f"Flagged for review: {len(flagged)} studies → {flagged_log}")
+        print(f"Flagged for review: {len(flagged)} outcomes → {flagged_log}")
 
 
 if __name__ == "__main__":

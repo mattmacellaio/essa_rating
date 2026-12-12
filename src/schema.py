@@ -80,6 +80,30 @@ class StudyExtraction(BaseModel):
     extractor_notes: Optional[str] = None
 
 
+class OutcomeCountCheck(BaseModel):
+    """Abstract outcome count vs. WWC Findings tab outcome count."""
+    abstract_count: Optional[int] = None
+    findings_count: Optional[int] = None
+    match: Optional[bool] = None
+    abstract_outcomes: list[dict] = Field(default_factory=list)
+    note: Optional[str] = None
+
+
+class OutcomeExtraction(StudyExtraction):
+    """Metrics for ONE outcome finding of a study.
+
+    Written to data/extracted/<tier>/<study_id>_<outcome_id>.json, where <tier>
+    is the outcome's own ESSA tier from the WWC Findings tab (tier4 = no tier).
+    """
+    outcome_id: str
+    outcome_label: Optional[str] = None
+    wwc_evidence_tier: Optional[str] = None      # tier1..tier4
+    tier_source: Optional[str] = None            # findings_table | review_details | search_tier
+    wwc_finding: Optional[dict] = None           # the Findings tab row this came from
+    outcome_count_check: Optional[OutcomeCountCheck] = None
+    pdf_path: Optional[str] = None
+
+
 # ---------------------------------------------------------------------------
 # Validation output (LLM-as-judge)
 # ---------------------------------------------------------------------------
@@ -107,7 +131,7 @@ class ValidationResult(BaseModel):
     field_verdicts: dict[str, FieldValidation] = Field(default_factory=dict)
 
 
-class ValidatedStudy(StudyExtraction):
-    """Extraction enriched with judge validation output."""
+class ValidatedStudy(OutcomeExtraction):
+    """Per-outcome extraction enriched with judge validation output."""
     validation: Optional[ValidationResult] = None
     wwc_tier: Optional[ESSATier] = None

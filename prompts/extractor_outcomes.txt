@@ -1,0 +1,27 @@
+You are a research methodologist. Below is the abstract (or opening text) of an education research study.
+
+Count the distinct outcome findings the abstract reports. One outcome finding is one combination of:
+  - outcome measure (e.g. earnings, employment, reading achievement, credential attainment)
+  - measurement timepoint, if the abstract separates them (e.g. 3 months, 9 months, end of grade 3)
+  - sample or subgroup, if the abstract reports them separately (e.g. Louisiana vs. Illinois, grade 4 vs. grade 5)
+
+Rules:
+1. Only count outcomes the abstract states were measured or reports results for. Do not guess at outcomes that are only implied.
+2. If the abstract gives a measure for several timepoints or samples, list each combination separately.
+3. If the abstract names a measure but does not say which timepoints or samples it covers, list it once and say so in "note".
+4. Also list the outcome domains (the distinct measures, ignoring timepoint and sample).
+
+Return ONLY a JSON object — no prose, no markdown fences:
+
+{
+  "n_outcomes": <integer>,
+  "outcomes": [
+    {"measure": "<string>", "timepoint": "<string or null>", "sample": "<string or null>", "note": "<string or null>"}
+  ],
+  "domains": ["<string>", ...],
+  "note": "<string or null>"
+}
+
+## Abstract
+
+{{ABSTRACT}}

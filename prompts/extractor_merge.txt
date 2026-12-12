@@ -1,4 +1,8 @@
-You are a research methodologist. You have received multiple partial JSON extractions from different sections of the same study. Your task is to merge them into one authoritative JSON record.
+You are a research methodologist. You have received multiple partial JSON extractions from different sections of the same study, all for ONE outcome finding. Your task is to merge them into one authoritative JSON record for that outcome.
+
+## Target Outcome
+
+{{OUTCOME}}
 
 ## Merge Rules
 
@@ -20,4 +24,4 @@ Below are the per-chunk JSON extractions, in order from Abstract → Methods →
 
 ## Output
 
-Return ONLY the merged JSON object — no prose, no markdown fences.
+Return ONLY the merged JSON object for this one outcome (the fields of a single entry, not wrapped in "outcomes") — no prose, no markdown fences.

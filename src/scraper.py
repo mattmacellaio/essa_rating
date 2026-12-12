@@ -2,6 +2,9 @@
 
 Scrapes the What Works Clearinghouse search pages for all four ESSA tiers,
 downloads detail pages and source PDFs, and writes structured metadata.
+
+For every study it also parses the Findings tab into per-outcome ESSA tiers
+(see src/wwc_findings.py) and writes raw/<tier>/<study_id>/findings.json.
 """
 
 from __future__ import annotations
@@ -16,6 +19,8 @@ from urllib.parse import urljoin
 import requests
 from bs4 import BeautifulSoup
 from tqdm import tqdm
+
+from .wwc_findings import parse_eric_id, parse_findings, parse_wwc_study_id
 
 BASE_URL = "https://ies.ed.gov"
 SEARCH_URLS: dict[str, str] = {
@@ -58,7 +63,10 @@ def _parse_search_page(html: str) -> list[str]:
         href: str = a["href"]
         if "/ncee/WWC/" in href and href not in hrefs:
             hrefs.append(href)
-    return hrefs
+    # Only study pages carry a per-outcome Findings tab; prefer them when present
+    # so navigation links are not scraped as studies.
+    study_hrefs = [h for h in hrefs if parse_wwc_study_id(h)]
+    return study_hrefs or hrefs
 
 
 def _collect_study_urls(tier: str, target: int = TARGET_PER_TIER) -> list[str]:
@@ -138,6 +146,12 @@ def _download_study(
         (study_dir / "metadata.json").write_text(json.dumps(metadata, indent=2))
         return metadata
 
+    metadata["wwc_study_id"] = parse_wwc_study_id(study_url)
+    metadata["eric_id"] = parse_eric_id(resp.text)
+    findings = write_findings(study_dir, resp.text, metadata)
+    metadata["n_outcomes"] = findings["n_outcomes"]
+    metadata["outcome_tier_counts"] = findings["tier_counts"]
+
     soup = BeautifulSoup(resp.text, "lxml")
     pdf_url = _find_pdf_link(soup)
 
@@ -161,6 +175,69 @@ def _download_study(
 
 
 # ---------------------------------------------------------------------------
+# Per-outcome ESSA tiers (Findings tab)
+# ---------------------------------------------------------------------------
+
+FINDINGS_FILE = "findings.json"
+
+
+def write_findings(
+    study_dir: Path,
+    html: str,
+    metadata: dict,
+    include_supplemental: bool = False,
+) -> dict:
+    """Parse per-outcome tiers from a detail page and write findings.json."""
+    findings = parse_findings(
+        html,
+        wwc_study_id=metadata.get("wwc_study_id"),
+        fallback_tier=metadata.get("wwc_tier"),
+    )
+    record = {
+        "study_id": metadata.get("study_id"),
+        "url": metadata.get("url"),
+        "search_tier": metadata.get("wwc_tier"),
+        "eric_id": metadata.get("eric_id"),
+        **findings.to_dict(include_supplemental=include_supplemental),
+    }
+    (study_dir / FINDINGS_FILE).write_text(json.dumps(record, indent=2))
+    for w in findings.warnings:
+        print(f"  [WARN] {metadata.get('study_id')}: {w}")
+    return record
+
+
+def refresh_findings(
+    raw_dir: Path,
+    tiers: list[str],
+    include_supplemental: bool = False,
+) -> int:
+    """Re-parse findings.json from already-downloaded detail.html files (no network)."""
+    count = 0
+    for tier in tiers:
+        for detail in sorted((raw_dir / tier).glob("*/detail.html")):
+            study_dir = detail.parent
+            meta_path = study_dir / "metadata.json"
+            metadata = json.loads(meta_path.read_text()) if meta_path.exists() else {
+                "study_id": study_dir.name, "wwc_tier": tier
+            }
+            html = detail.read_text(errors="replace")
+            metadata.setdefault("wwc_study_id", parse_wwc_study_id(metadata.get("url", "")))
+            metadata.setdefault("eric_id", parse_eric_id(html))
+            rec = write_findings(study_dir, html, metadata, include_supplemental)
+            metadata["n_outcomes"] = rec["n_outcomes"]
+            metadata["outcome_tier_counts"] = rec["tier_counts"]
+            meta_path.write_text(json.dumps(metadata, indent=2))
+            count += 1
+    return count
+
+
+def scrape_study(url: str, tier: str, data_dir: Path, study_id: Optional[str] = None) -> dict:
+    """Download and parse a single WWC study page (e.g. .../WWC/Study/89343)."""
+    study_id = study_id or parse_wwc_study_id(url) or "study_manual"
+    return _download_study(url, tier, study_id, data_dir / "raw")
+
+
+# ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
 
@@ -172,7 +249,8 @@ def scrape_tier(tier: str, data_dir: Path, target: int = TARGET_PER_TIER) -> lis
 
     results = []
     for i, url in enumerate(tqdm(study_urls, desc=tier)):
-        study_id = f"study_{i+1:03d}"
+        # Prefer the WWC study id (e.g. "89343") so outputs can be traced back.
+        study_id = parse_wwc_study_id(url) or f"study_{i+1:03d}"
         meta = _download_study(url, tier, study_id, data_dir / "raw")
         results.append(meta)
         time.sleep(SLEEP_BETWEEN_REQUESTS)
