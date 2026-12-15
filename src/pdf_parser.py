@@ -113,6 +113,48 @@ def parse_pdf(pdf_path: Path, study_id: str) -> ParsedStudy:
     )
 
 
+_HTML_PSEUDO_PAGE_CHARS = 3500  # roughly one PDF page of text
+
+
+def parse_html(html_path: Path, study_id: str) -> ParsedStudy:
+    """Parse a full-text HTML study (saved by the scraper) like a PDF.
+
+    The readable article text is split into pseudo-pages so chunking and page ranges
+    work the same way as for PDFs.
+    """
+    from .scraper.sources import html_main_text
+
+    try:
+        _title, text = html_main_text(html_path.read_text(errors="replace"))
+    except Exception as exc:
+        return ParsedStudy(study_id=study_id, pdf_path=str(html_path), full_text="",
+                           is_empty=True, parse_error=str(exc))
+    if len(text.strip()) < _MIN_TEXT_LENGTH:
+        return ParsedStudy(study_id=study_id, pdf_path=str(html_path), full_text=text,
+                           is_empty=True, parse_error="Near-empty HTML extraction")
+
+    pages_text: list[tuple[int, str]] = []
+    current: list[str] = []
+    size = 0
+    for line in text.splitlines():
+        current.append(line)
+        size += len(line) + 1
+        if size >= _HTML_PSEUDO_PAGE_CHARS:
+            pages_text.append((len(pages_text) + 1, "\n".join(current)))
+            current, size = [], 0
+    if current:
+        pages_text.append((len(pages_text) + 1, "\n".join(current)))
+    return ParsedStudy(study_id=study_id, pdf_path=str(html_path), full_text=text,
+                       chunks=_semantic_chunks(pages_text))
+
+
+def parse_document(path: Path, study_id: str) -> ParsedStudy:
+    """Parse a study document (.pdf or .html)."""
+    if path.suffix.lower() in (".html", ".htm"):
+        return parse_html(path, study_id)
+    return parse_pdf(path, study_id)
+
+
 def _semantic_chunks(pages_text: list[tuple[int, str]]) -> list[TextChunk]:
     """Split pages into semantic chunks by section heading."""
     # Build a flat list of (page_num, line)
