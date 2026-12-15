@@ -58,7 +58,7 @@ Run each step in order:
 python scripts/run_scraper.py
 # single study:      python scripts/run_scraper.py --study-url https://ies.ed.gov/ncee/WWC/Study/89343 --tier tier2
 # re-parse saved:    python scripts/run_scraper.py --findings-only
-# check a saved page: python scripts/run_scraper.py --html page.html
+# check a saved page: python scripts/run_scraper.py --html page.html [--review "Practice Guide"]
 # known issue: not always downloading the right PDFs; put manual PDFs in
 # data/raw/<tier>/studies/<wwc_id or ERIC id>.pdf so they match findings.json
 
@@ -87,7 +87,9 @@ A study usually reports several outcome findings (measure × timepoint × sample
 and WWC rates each one separately. The pipeline works at that level:
 
 1. **Scraper** parses the study page's Findings tab. Each row's ESSA tier comes
-   from its "Evidence tier" cell (empty cell = no tier = `tier4`). If the page
+   from the icon in its "Evidence tier" cell: a `div.essa-tX` (the stylesheet
+   draws it as `tiers_tierX.png`); an empty cell = no tier = `tier4`. A page
+   can hold several WWC reviews of the study; the default (first) one is used. If the page
    has no Evidence tier column, every row gets the Review Details rating.
    Rows under "Show Supplemental Findings" are dropped unless
    `--include-supplemental` is passed. Output: `raw/<tier>/<study_id>/findings.json`.

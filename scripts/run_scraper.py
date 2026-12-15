@@ -71,6 +71,11 @@ def main():
         action="store_true",
         help="Keep rows hidden under 'Show Supplemental Findings' (default: drop them)",
     )
+    parser.add_argument(
+        "--review",
+        help="With --html: which WWC review to read (pane id or label text, "
+        "e.g. 'Practice Guide'); default is the page's default review",
+    )
     args = parser.parse_args()
 
     if args.html:
@@ -78,6 +83,7 @@ def main():
         findings = parse_findings(
             args.html.read_text(errors="replace"),
             wwc_study_id=parse_wwc_study_id(url) or args.html.stem,
+            review=args.review,
         )
         print(json.dumps(findings.to_dict(args.include_supplemental), indent=2))
         return

@@ -1,8 +1,8 @@
 """Tests for per-outcome ESSA tier parsing from WWC study pages.
 
-The fixture is a hand-built approximation of https://ies.ed.gov/ncee/WWC/Study/89343
-(same rows and values; markup is assumed). Replace it with a saved copy of the
-real page to check the parser against WWC's actual markup.
+wwc_89343.html is a saved copy of https://ies.ed.gov/ncee/WWC/Study/89343.
+wwc_89343_approx.html is a small hand-built version of the same rows, used to
+exercise the fallbacks (text/alt tiers, no Evidence tier column, Review Details).
 """
 
 from pathlib import Path
@@ -66,3 +66,49 @@ def test_normalize_tier():
     assert normalize_tier("/img/essa_tier3.svg") == "tier3"
     assert normalize_tier("") is None
     assert normalize_tier("--") is None
+
+
+# --- Real page (saved 2026-12-15 from https://ies.ed.gov/ncee/WWC/Study/89343) ---
+
+REAL = Path(__file__).parent / "fixtures" / "wwc_89343.html"
+
+
+def test_real_89343_default_review_icons():
+    f = parse_findings(REAL.read_text(), wwc_study_id="89343")
+    assert f.review.startswith("For: Publication")
+    assert len(f.available_reviews) == 4
+    assert f.review_details_tier == "tier2"
+    primary = f.primary_outcomes()
+    assert len(primary) == 8
+    assert len(f.outcomes) == 14
+    tiered = {o.outcome_id: (o.evidence_tier, o.evidence_tier_raw)
+              for o in primary if o.evidence_tier != "tier4"}
+    assert tiered == {
+        "employment-9-months-louisiana": ("tier2", "div.essa-t2"),
+        "employment-12-months-illinois": ("tier2", "div.essa-t2"),
+    }
+    assert {o.domain for o in primary} == {
+        "Earnings (long-run)", "Earnings (short-run)",
+        "Employment (long-run)", "Employment (short-run)",
+    }
+
+
+def test_real_89343_other_review_selectable():
+    f = parse_findings(REAL.read_text(), review="Practice Guide")
+    assert {o.outcome_id for o in f.primary_outcomes() if o.evidence_tier == "tier2"} == {
+        "percent-employed-9-months-louisiana", "percent-employed-1-year-illinois",
+    }
+
+
+def test_icon_markers():
+    from bs4 import BeautifulSoup
+    from src.wwc_findings import tier_from_icon
+
+    for html, want in [
+        ('<td><div class="essa-t3">&nbsp;</div></td>', "tier3"),
+        ('<td><div class="essa-t4"></div></td>', "tier4"),
+        ('<td><img src="/ncee/WWC/Content/images/tiers_tier1.png"></td>', "tier1"),
+        ('<td><div style="background:url(tiers_tier2.png)"></div></td>', "tier2"),
+        ('<td><div class="essa-block">x</div></td>', None),
+    ]:
+        assert tier_from_icon(BeautifulSoup(html, "lxml").td)[0] == want

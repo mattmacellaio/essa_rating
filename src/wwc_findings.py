@@ -74,6 +74,8 @@ class StudyFindings:
     review_details_tier_raw: Optional[str]
     has_evidence_tier_column: bool
     outcomes: list[OutcomeFinding] = field(default_factory=list)
+    review: Optional[str] = None
+    available_reviews: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
 
     def primary_outcomes(self) -> list[OutcomeFinding]:
@@ -87,6 +89,8 @@ class StudyFindings:
             "review_details_tier": self.review_details_tier,
             "review_details_tier_raw": self.review_details_tier_raw,
             "has_evidence_tier_column": self.has_evidence_tier_column,
+            "review": self.review,
+            "available_reviews": self.available_reviews,
             "n_outcomes": len(outs),
             "n_supplemental_excluded": n_supp,
             "tier_counts": {t: sum(o.evidence_tier == t for o in outs) for t in TIER_KEYS},
@@ -119,6 +123,27 @@ def normalize_tier(text: Optional[str]) -> Optional[str]:
     return None
 
 
+# WWC draws the tier icon with a div whose class is essa-t1..essa-t4; the
+# stylesheet maps each class to an image named tiers_tier1.png..tiers_tier4.png
+# (which may also appear inline as an <img src> or background-image style).
+_ESSA_CLASS_RE = re.compile(r"^essa-t([1-4])$", re.IGNORECASE)
+_TIER_ICON_RE = re.compile(r"tiers_tier([1-4])\.png", re.IGNORECASE)
+
+
+def tier_from_icon(el: Tag) -> tuple[Optional[str], Optional[str]]:
+    """Tier from WWC's icon markers inside el: div.essa-tX or tiers_tierX.png."""
+    for node in [el, *el.find_all(True)]:
+        for cls in node.get("class") or []:
+            m = _ESSA_CLASS_RE.match(cls)
+            if m:
+                return f"tier{m.group(1)}", f"{node.name}.{cls}"
+        for attr in ("src", "style", "data-src"):
+            m = _TIER_ICON_RE.search(str(node.get(attr) or ""))
+            if m:
+                return f"tier{m.group(1)}", m.group(0)
+    return None, None
+
+
 def _cell_tier_signals(cell: Tag) -> list[str]:
     """Every place a tier can hide in a cell: text, alt/title/aria-label, src, class."""
     signals = [cell.get_text(" ", strip=True)]
@@ -136,6 +161,9 @@ def _cell_tier_signals(cell: Tag) -> list[str]:
 
 def tier_from_cell(cell: Tag) -> tuple[Optional[str], Optional[str]]:
     """Return (tier_key, raw_signal) for an Evidence tier cell, or (None, None)."""
+    key, raw = tier_from_icon(cell)
+    if key:
+        return key, raw
     for sig in _cell_tier_signals(cell):
         key = normalize_tier(sig)
         if key:
@@ -174,8 +202,13 @@ def _section_text(soup: BeautifulSoup, label: str) -> str:
     return ""
 
 
-def parse_review_details_tier(soup: BeautifulSoup) -> tuple[Optional[str], Optional[str]]:
+def parse_review_details_tier(soup: Tag) -> tuple[Optional[str], Optional[str]]:
     """Study-level ESSA tier from the Review Details tab (falls back to whole page)."""
+    # e.g. <div class="essa-t2 rating">At least one finding shows moderate evidence ...</div>
+    for div in [*soup.select("div.rating"), *soup.select("div.evidence-block")]:
+        key, raw = tier_from_icon(div)
+        if key:
+            return key, f"{raw}: {div.get_text(' ', strip=True)}"
     section = _section_text(soup, "Review Details")
     page = soup.get_text(" ", strip=True)
     for text, patterns in (
@@ -251,8 +284,9 @@ def _domain_for(table: Tag) -> Optional[str]:
 
 
 def _clean_domain(txt: str) -> str:
-    # "Employment (long-run): Statistically significant positive effect ..." -> "Employment (long-run)"
-    return txt.split(":")[0].strip()
+    # "Employment (long-run) outcomes—Statistically significant ..." -> "Employment (long-run)"
+    txt = re.split(r"[:\u2014]", txt)[0].strip()
+    return re.sub(r"\s+outcomes?$", "", txt, flags=re.IGNORECASE)
 
 
 def _in_supplemental_container(el: Tag) -> bool:
@@ -267,16 +301,41 @@ def _in_supplemental_container(el: Tag) -> bool:
     return False
 
 
-def _review_label_for(table: Tag) -> Optional[str]:
-    """If the page renders several WWC reviews, find which one this table belongs to."""
-    for parent in table.parents:
-        if not isinstance(parent, Tag):
-            continue
-        for attr in ("aria-labelledby", "data-review", "data-review-id", "id"):
-            val = parent.get(attr)
-            if val and "review" in str(val).lower():
-                return str(val)
-    return None
+@dataclass
+class ReviewPane:
+    pane_id: Optional[str]
+    label: Optional[str]
+    is_active: bool
+    node: Tag
+
+
+def review_panes(soup: BeautifulSoup) -> list[ReviewPane]:
+    """WWC renders every review of a study on one page, each in a
+    div.tab-pane.reviews (id p-NNNN) picked by the #review_select dropdown."""
+    labels = {}
+    for opt in soup.select("#review_select option"):
+        val = (opt.get("value") or "").lstrip("#")
+        if val:
+            labels[val] = re.sub(r"\s+", " ", opt.get_text(" ", strip=True))
+    panes = []
+    for div in soup.select("div.tab-pane.reviews"):
+        pid = div.get("id")
+        panes.append(ReviewPane(pid, labels.get(pid), "active" in (div.get("class") or []), div))
+    return panes
+
+
+def choose_review(panes: list[ReviewPane], review: Optional[str] = None) -> Optional[ReviewPane]:
+    """Pick a review: by id or label substring if given, else the page's active
+    (default, most recent) review, else the first."""
+    if not panes:
+        return None
+    if review:
+        low = review.lower()
+        for p in panes:
+            if (p.pane_id or "").lower() == low.lstrip("#") or low in (p.label or "").lower():
+                return p
+        raise ValueError(f"no review matching {review!r}; have {[p.label for p in panes]}")
+    return next((p for p in panes if p.is_active), panes[0])
 
 
 def _to_float(text: str) -> Optional[float]:
@@ -335,23 +394,31 @@ def parse_findings(
     html: str,
     wwc_study_id: Optional[str] = None,
     fallback_tier: Optional[str] = None,
+    review: Optional[str] = None,
 ) -> StudyFindings:
-    """Parse all outcome rows and their ESSA tiers from a WWC study page."""
+    """Parse all outcome rows and their ESSA tiers from a WWC study page.
+
+    Only one WWC review is read: ``review`` (pane id or label substring) if
+    given, else the page's default review.
+    """
     soup = BeautifulSoup(html, "lxml")
-    review_tier, review_raw = parse_review_details_tier(soup)
+    panes = review_panes(soup)
+    pane = choose_review(panes, review)
+    scope = pane.node if pane else soup
+    review_label = pane.label if pane else None
+    review_tier, review_raw = parse_review_details_tier(scope)
 
     rows: list[OutcomeFinding] = []
     warnings: list[str] = []
     any_tier_col = False
 
-    for table in soup.find_all("table"):
+    for table in scope.find_all("table"):
         cols = _table_columns(table)
         if not _is_findings_table(cols):
             continue
         has_tier_col = "evidence_tier" in cols
         any_tier_col = any_tier_col or has_tier_col
         domain = _domain_for(table)
-        review = _review_label_for(table)
         supplemental = _in_supplemental_container(table)
 
         for tr in _iter_rows(table):
@@ -376,7 +443,14 @@ def parse_findings(
             if not measure:
                 continue
             site, n = _split_sample(rec.get("sample", ""))
-            row_supp = supplemental or _in_supplemental_container(tr)
+            # WWC marks subsample rows (shown under "Show Supplemental Findings")
+            # with tr.sub-samp and full-sample rows with tr.full-samp.
+            row_classes = tr.get("class") or []
+            if "full-samp" in row_classes:
+                row_supp = False
+            else:
+                row_supp = ("sub-samp" in row_classes or supplemental
+                            or _in_supplemental_container(tr))
             f = OutcomeFinding(
                 outcome_id="",
                 domain=domain,
@@ -391,10 +465,14 @@ def parse_findings(
                 significant=_to_bool(rec.get("significant", "")),
                 improvement_index=_to_float(rec.get("improvement_index", "")),
                 is_supplemental=row_supp,
-                review=review,
+                review=review_label,
             )
-            if has_tier_col and tier_cell is not None:
-                key, raw = tier_from_cell(tier_cell)
+            if has_tier_col:
+                key, raw = tier_from_cell(tier_cell) if tier_cell is not None else (None, None)
+                if key is None:
+                    # Icon cells are sometimes mislabelled/misaligned; the
+                    # essa-tX / tiers_tierX.png markers are unique to tiers.
+                    key, raw = tier_from_icon(tr)
                 f.evidence_tier = key or NO_TIER
                 f.evidence_tier_raw = raw
                 f.tier_source = "findings_table"
@@ -415,7 +493,10 @@ def parse_findings(
             f.evidence_tier = tier
             f.tier_source = source
 
-    rows = _dedupe_reviews(rows, warnings)
+    if len(panes) > 1:
+        warnings.append(
+            f"page has {len(panes)} WWC reviews; used '{review_label}'"
+        )
 
     used: set[str] = set()
     # Primary rows first so their ids never pick up a "-2" suffix from a
@@ -430,26 +511,9 @@ def parse_findings(
         has_evidence_tier_column=any_tier_col,
         outcomes=rows,
         warnings=warnings,
+        review=review_label,
+        available_reviews=[p.label or p.pane_id for p in panes],
     )
-
-
-def _dedupe_reviews(rows: list[OutcomeFinding], warnings: list[str]) -> list[OutcomeFinding]:
-    """A study page can carry several WWC reviews with overlapping rows.
-
-    Keep one review: the one with the most rows that have an explicit tier,
-    then the one with the most rows. Pages without review markers pass through.
-    """
-    reviews = {f.review for f in rows}
-    if len(reviews) <= 1:
-        return rows
-
-    def score(r):
-        rs = [f for f in rows if f.review == r]
-        return (sum(f.evidence_tier_raw is not None for f in rs), len(rs))
-
-    best = max(reviews, key=score)
-    warnings.append(f"page has {len(reviews)} WWC reviews; kept findings from '{best}'")
-    return [f for f in rows if f.review == best]
 
 
 def parse_eric_id(html: str) -> Optional[str]:
