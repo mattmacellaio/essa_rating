@@ -18,9 +18,9 @@ load_dotenv()
 from src.validator import validate_all
 
 DATA_DIR = Path(__file__).parent.parent / "data"
+# Outcome tiers (folders under data/extracted/); every outcome has its own tier, so
+# there is no "mixed" group here.
 ALL_TIERS = ["tier1", "tier2", "tier3", "tier4"]
-# "mixed" = studies whose WWC outcomes carry different tiers (opt-in: --tiers mixed)
-GROUPS = ALL_TIERS + ["mixed"]
 
 
 def main():
@@ -28,7 +28,7 @@ def main():
     parser.add_argument(
         "--tiers",
         nargs="+",
-        choices=GROUPS,
+        choices=ALL_TIERS,
         default=ALL_TIERS,
     )
     args = parser.parse_args()
@@ -41,11 +41,11 @@ def main():
     )
 
     total = sum(len(v) for v in results.values())
-    print(f"\nDone. Total validated studies: {total}")
+    print(f"\nDone. Total validated outcomes: {total}")
     flagged_log = DATA_DIR / "validated" / "flagged_studies.txt"
     if flagged_log.exists():
         flagged = flagged_log.read_text().strip().splitlines()
-        print(f"Flagged for review: {len(flagged)} studies → {flagged_log}")
+        print(f"Flagged for review: {len(flagged)} outcomes → {flagged_log}")
 
 
 if __name__ == "__main__":

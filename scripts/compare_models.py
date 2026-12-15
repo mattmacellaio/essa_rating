@@ -1,17 +1,22 @@
 #!/usr/bin/env python3
-"""Side-by-side comparison of feature extraction: Sonnet 4.6 (existing) vs Sonnet 5.5.
+"""Side-by-side comparison of per-outcome extraction: Sonnet 4.6 (existing) vs Sonnet 5.5.
 
-1. Selects N studies per tier that already have a Sonnet 4.6 extraction in
-   data/extracted/<tier>/ and a WWC outcomes.json (WWC's own review of the study).
-2. Runs the same extraction pipeline (same prompts, chunking and merge) with
-   Sonnet 5.5 and saves the results to data/extracted55/<tier>/<study_id>.json.
-3. Compares the two field by field, and checks both against values WWC reports
-   (research design, meets-standards rating, significant positive finding, sample size).
+1. Selects N studies per raw group that already have a Sonnet 4.6 per-outcome
+   extraction (data/extracted/_studies/<study_id>.json, written by run_extraction.py),
+   WWC findings (findings.json) and a verified study document.
+2. Runs the same per-outcome extraction (same prompts, chunking and merge) with
+   Sonnet 5.5 and saves the results under --out in the same layout:
+   <tier>/<study_id>_<outcome_id>.json and _studies/<study_id>.json.
+3. Compares the two outcome by outcome (matched on outcome_id), field by field, and
+   checks both against values WWC reports for that outcome (research design and
+   meets-standards rating of the governing review; the finding's significance and
+   sample size).
 
-Outputs in data/extracted55/:
+Outputs in --out (default data/extracted55_outcomes/; the earlier per-study comparison
+in data/extracted55/ is left as it is):
     selection.json     the studies compared
     run_log.json       Sonnet 5.5 settings, token usage and time per study
-    comparison.csv     one row per study x field
+    comparison.csv     one row per study x outcome x field
     summary.md         agreement and WWC-match rates per field
 
 Usage:
@@ -33,7 +38,15 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-from src.extractor import SONNET_55_CONFIG, ExtractorConfig, UsageLimitReached, extract_study
+from src.extractor import (
+    GROUPS,
+    SONNET_55_CONFIG,
+    ExtractorConfig,
+    UsageLimitReached,
+    extract_study,
+    load_findings,
+    summary_path,
+)
 from src.pdf_parser import parse_document
 from src.study_docs import study_documents
 
@@ -53,11 +66,6 @@ PRICE_55 = {"input": 2.00, "output": 10.00, "cache_read": 0.10}
 # Selection
 # ---------------------------------------------------------------------------
 
-def _outcomes_for(doc_path: Path) -> dict | None:
-    path = doc_path.parent / "outcomes.json"
-    return json.loads(path.read_text()) if path.exists() else None
-
-
 def _document_verified(doc_path: Path) -> bool:
     """False for documents saved on heuristics alone (the Claude check was unavailable)."""
     meta_path = doc_path.parent / "metadata.json"
@@ -68,21 +76,22 @@ def _document_verified(doc_path: Path) -> bool:
     return "LLM check failed" not in reasons
 
 
-def select_studies(tiers: list[str], per_tier: int, seed: int) -> list[dict]:
+def select_studies(groups: list[str], per_group: int, seed: int) -> list[dict]:
     rng = random.Random(seed)
     chosen = []
-    for tier in tiers:
-        candidates = [
-            (sid, p) for sid, p in study_documents(DATA_DIR / "raw", tier)
-            if (BASELINE_DIR / tier / f"{sid}.json").exists() and _outcomes_for(p)
-            and _document_verified(p)
-        ]
-        if len(candidates) < per_tier:
-            print(f"  [WARN] {tier}: only {len(candidates)} studies have a Sonnet 4.6 "
-                  f"extraction, WWC outcomes and a verified document")
-        for sid, p in sorted(rng.sample(candidates, min(per_tier, len(candidates)))):
-            chosen.append({"tier": tier, "study_id": sid, "document": str(p),
-                           "wwc_id": _outcomes_for(p).get("wwc_id")})
+    for group in groups:
+        candidates = []
+        for sid, p in study_documents(DATA_DIR / "raw", group):
+            if not summary_path(BASELINE_DIR, sid).exists() or not _document_verified(p):
+                continue
+            findings = load_findings(p)
+            if findings and findings.get("n_outcomes"):
+                candidates.append((sid, p, findings.get("wwc_id")))
+        if len(candidates) < per_group:
+            print(f"  [WARN] {group}: only {len(candidates)} studies have a Sonnet 4.6 "
+                  f"per-outcome extraction, WWC findings and a verified document")
+        for sid, p, wwc_id in sorted(rng.sample(candidates, min(per_group, len(candidates)))):
+            chosen.append({"tier": group, "study_id": sid, "document": str(p), "wwc_id": wwc_id})
     return chosen
 
 
@@ -90,34 +99,26 @@ def select_studies(tiers: list[str], per_tier: int, seed: int) -> list[dict]:
 # WWC reference values
 # ---------------------------------------------------------------------------
 
-def wwc_reference(outcomes: dict) -> dict:
-    """Values WWC reports for the study (governing review, main findings only)."""
-    review = next((r for r in outcomes.get("reviews", []) if r.get("governing")), None)
-    if not review:
-        return {}
+def wwc_reference(findings: dict, finding: dict | None) -> dict:
+    """Values WWC reports for one outcome: governing review design/rating + the finding."""
     ref: dict = {}
-    design = review.get("design", "").lower()
+    design = (findings.get("design") or "").lower()
     if "randomized" in design:
         ref["study_design"] = "RCT"
     elif "quasi" in design:
         ref["study_design"] = "QED"
-    rating = review.get("rating", "").lower()
+    rating = (findings.get("rating") or "").lower()
     if rating.startswith("meets wwc standards"):
         ref["is_well_conducted"] = True
     elif rating.startswith("does not meet"):
         ref["is_well_conducted"] = False
-    main = [o for o in review.get("outcomes", []) if not o.get("supplemental")]
-    if main:
-        sig = [o.get("significant") for o in main]
-        if any(o.get("significant") and (o.get("improvement_index") or 0) > 0 for o in main):
+    if finding:
+        if finding.get("significant") and (finding.get("improvement_index") or 0) > 0:
             ref["stat_significant_positive_effect"] = True
-        elif all(s is False for s in sig):
+        elif finding.get("significant") is False:
             ref["stat_significant_positive_effect"] = False
-        sizes = [o["sample_size"] for o in main if o.get("sample_size")]
-        full = [o["sample_size"] for o in main
-                if o.get("sample_size") and o.get("sample", "").lower().startswith("full")]
-        if sizes:
-            ref["student_n"] = max(full or sizes)
+        if finding.get("sample_n"):
+            ref["student_n"] = finding["sample_n"]
     return ref
 
 
@@ -142,55 +143,77 @@ def run_55(selection: list[dict], out_dir: Path, config: ExtractorConfig, force:
     log = json.loads(log_path.read_text()) if log_path.exists() else {"studies": {}}
     log["config"] = config.describe()
     for i, s in enumerate(selection, 1):
-        out = out_dir / s["tier"] / f"{s['study_id']}.json"
-        if out.exists() and not force:
+        done = summary_path(out_dir, s["study_id"])
+        if done.exists() and not force:
             print(f"  [{i}/{len(selection)}] {s['tier']} {s['study_id']}: already extracted")
             continue
         print(f"  [{i}/{len(selection)}] {s['tier']} {s['study_id']} ...", flush=True)
         before = dict(config.usage)
         start = time.time()
-        parsed = parse_document(Path(s["document"]), study_id=s["study_id"])
-        extract_study(parsed, out_dir, s["tier"], config)
+        doc = Path(s["document"])
+        parsed = parse_document(doc, study_id=s["study_id"])
+        records = extract_study(parsed, out_dir, s["tier"], load_findings(doc), config=config)
         used = {k: config.usage[k] - before.get(k, 0) for k in config.usage}
         cost = (used.get("input_tokens", 0) * PRICE_55["input"]
                 + used.get("output_tokens", 0) * PRICE_55["output"]
                 + used.get("cache_read_input_tokens", 0) * PRICE_55["cache_read"]) / 1e6
         log["studies"][s["study_id"]] = {
             "tier": s["tier"], "seconds": round(time.time() - start, 1),
-            "chunks": len(parsed.chunks), "usage": used, "est_cost_usd": round(cost, 4),
-            "ok": out.exists(),
+            "chunks": len(parsed.chunks), "outcomes": len(records), "usage": used,
+            "est_cost_usd": round(cost, 4), "ok": done.exists() and bool(records),
         }
         log_path.write_text(json.dumps(log, indent=2))
     return log
 
 
+def _outcome_records(extracted_dir: Path, study_id: str) -> dict[str, dict]:
+    """outcome_id -> extraction record, via the study's _studies/ summary."""
+    path = summary_path(extracted_dir, study_id)
+    if not path.exists():
+        return {}
+    out = {}
+    for o in json.loads(path.read_text()).get("outcomes", []):
+        rec = extracted_dir / o["path"]
+        if rec.exists():
+            out[o["outcome_id"]] = json.loads(rec.read_text())
+    return out
+
+
 def compare(selection: list[dict], out_dir: Path) -> list[dict]:
     rows = []
     for s in selection:
-        p46 = BASELINE_DIR / s["tier"] / f"{s['study_id']}.json"
-        p55 = out_dir / s["tier"] / f"{s['study_id']}.json"
-        if not p55.exists():
+        e46, e55 = _outcome_records(BASELINE_DIR, s["study_id"]), _outcome_records(
+            out_dir, s["study_id"])
+        if not e55:
             print(f"  [WARN] no Sonnet 5.5 extraction for {s['study_id']}; skipped")
             continue
-        e46, e55 = json.loads(p46.read_text()), json.loads(p55.read_text())
-        ref = wwc_reference(_outcomes_for(Path(s["document"])) or {})
-        for f in FIELDS:
-            a, b, r = e46.get(f), e55.get(f), ref.get(f)
-            rows.append({
-                "tier": s["tier"], "study_id": s["study_id"], "wwc_id": s["wwc_id"],
-                "field": f, "sonnet46": json.dumps(a), "sonnet55": json.dumps(b),
-                "wwc_reference": json.dumps(r) if f in ref else "",
-                "models_agree": _same(a, b, f),
-                "sonnet46_matches_wwc": _same(a, r, f) if f in ref else "",
-                "sonnet55_matches_wwc": _same(b, r, f) if f in ref else "",
-            })
+        only = set(e46) ^ set(e55)
+        if only:
+            print(f"  [WARN] {s['study_id']}: {len(only)} outcome(s) extracted by only one "
+                  f"model: {', '.join(sorted(only))}")
+        findings = load_findings(Path(s["document"])) or {}
+        for oid in sorted(set(e46) & set(e55)):
+            a_rec, b_rec = e46[oid], e55[oid]
+            ref = wwc_reference(findings, b_rec.get("wwc_finding") or a_rec.get("wwc_finding"))
+            for f in FIELDS:
+                a, b, r = a_rec.get(f), b_rec.get(f), ref.get(f)
+                rows.append({
+                    "tier": s["tier"], "study_id": s["study_id"], "wwc_id": s["wwc_id"],
+                    "outcome_id": oid, "outcome_tier": b_rec.get("wwc_evidence_tier"),
+                    "field": f, "sonnet46": json.dumps(a), "sonnet55": json.dumps(b),
+                    "wwc_reference": json.dumps(r) if f in ref else "",
+                    "models_agree": _same(a, b, f),
+                    "sonnet46_matches_wwc": _same(a, r, f) if f in ref else "",
+                    "sonnet55_matches_wwc": _same(b, r, f) if f in ref else "",
+                })
     return rows
 
 
 def summarize(rows: list[dict], log: dict, out_dir: Path) -> str:
-    lines = ["# Sonnet 4.6 vs Sonnet 5.5 extraction comparison", ""]
+    lines = ["# Sonnet 4.6 vs Sonnet 5.5 per-outcome extraction comparison", ""]
     studies = sorted({(r["tier"], r["study_id"], r["wwc_id"]) for r in rows})
-    lines.append(f"Studies compared: {len(studies)} "
+    n_outcomes = len({(r["study_id"], r["outcome_id"]) for r in rows})
+    lines.append(f"Studies compared: {len(studies)}, outcomes: {n_outcomes} "
                  f"({', '.join(f'{t}:{sid} (WWC {w})' for t, sid, w in studies)})")
     lines.append(f"Sonnet 5.5 settings: {json.dumps(log.get('config', {}))}")
     lines += ["", "| field | models agree | Sonnet 4.6 matches WWC | Sonnet 5.5 matches WWC |",
@@ -208,7 +231,9 @@ def summarize(rows: list[dict], log: dict, out_dir: Path) -> str:
     if st:
         tot = {k: sum(v["usage"].get(k, 0) for v in st)
                for k in ("requests", "input_tokens", "output_tokens", "cache_read_input_tokens")}
-        lines += ["", f"Sonnet 5.5 run: {len(st)} studies, {tot['requests']} requests, "
+        lines += ["", f"Sonnet 5.5 run: {len(st)} studies, "
+                      f"{sum(v.get('outcomes', 0) for v in st)} outcomes, "
+                      f"{tot['requests']} requests, "
                       f"{tot['input_tokens']:,} input / {tot['output_tokens']:,} output tokens "
                       f"(cache reads {tot['cache_read_input_tokens']:,}), "
                       f"est. ${sum(v['est_cost_usd'] for v in st):.2f} at list price, "
@@ -220,10 +245,11 @@ def summarize(rows: list[dict], log: dict, out_dir: Path) -> str:
 
 def main():
     ap = argparse.ArgumentParser(description="Compare Sonnet 4.6 and Sonnet 5.5 extraction")
-    ap.add_argument("--tiers", nargs="+", default=["tier1", "tier2", "tier3"])
+    ap.add_argument("--tiers", nargs="+", choices=GROUPS, default=["tier1", "tier2", "tier3"],
+                    help="Raw groups to sample studies from")
     ap.add_argument("--per-tier", type=int, default=3)
     ap.add_argument("--seed", type=int, default=55)
-    ap.add_argument("--out", type=Path, default=DATA_DIR / "extracted55")
+    ap.add_argument("--out", type=Path, default=DATA_DIR / "extracted55_outcomes")
     ap.add_argument("--effort", default=SONNET_55_CONFIG.effort,
                     choices=["low", "medium", "high", "xhigh", "max"])
     ap.add_argument("--force", action="store_true", help="re-run studies already in --out")

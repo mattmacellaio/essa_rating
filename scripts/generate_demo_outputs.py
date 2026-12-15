@@ -190,7 +190,7 @@ def build_html_report(
         f'<div><div class="tag">{TIER_LABELS.get(c, c)}</div>'
         f'<div style="font-size:1.5rem;font-weight:700;color:{_TIER_COLORS[c]}">'
         f'{class_dist.get(c, 0)}</div>'
-        f'<div style="color:#4a5568;font-size:.8rem">studies in test split</div></div>'
+        f'<div style="color:#4a5568;font-size:.8rem">outcomes in test split</div></div>'
         for c in classes
     )
 
@@ -230,10 +230,10 @@ def build_html_report(
 
 <div class="hero">
   <h1>ESSA Tier Classifier &mdash; Performance Report</h1>
-  <p>Multiclass prediction of ESSA evidence tiers from extracted study features</p>
+  <p>Multiclass prediction of ESSA evidence tiers from per-outcome study features (one row per WWC outcome finding)</p>
   <br>
   <span class="badge" style="background:#e9d8fd;color:#553c9a;border:1px solid #d6bcfa">Featured: {featured}</span>
-  <span class="badge" style="background:#f0fff4;color:#276749;border:1px solid #9ae6b4">{total_test} studies &bull; test split</span>
+  <span class="badge" style="background:#f0fff4;color:#276749;border:1px solid #9ae6b4">{total_test} outcomes &bull; test split</span>
   <span class="badge" style="background:#ebf8ff;color:#2b6cb0;border:1px solid #bee3f8">{len(model_names)} models compared</span>
 </div>
 

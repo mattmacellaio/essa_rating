@@ -1,17 +1,30 @@
-"""LLM extraction pipeline — Steps 1.3 and 2.3.
+"""LLM extraction pipeline — Steps 1.3 and 2.3, one record per outcome.
 
-For each study:
-  1. Run the extraction prompt on each semantic chunk independently.
-  2. Run a merge call that produces a single reconciled JSON.
-  3. Write the merged extraction to data/extracted/<tier>/<study_id>.json.
+For each study document (see ``study_docs.py``):
+  1. Read the abstract and count the distinct outcome findings it reports.
+  2. Check that count against the outcomes scraped from the WWC Findings tab
+     (findings.json next to the document in raw/<group>/scraped/<wwc_id>/). A mismatch
+     is logged and saved on every output record; the Findings rows stay the list of
+     outcomes to extract because they carry the ESSA tiers.
+  3. Run the extraction prompt on each semantic chunk, asking for every target
+     outcome at once, then merge the chunk results separately per outcome.
+  4. Write extracted/<tier>/<study_id>_<outcome_id>.json, where <tier> is that
+     outcome's own ESSA tier (tier4 = no tier), plus a per-study summary at
+     extracted/_studies/<study_id>.json (also the marker that the study is done).
 
-Uses prompt caching on the system message for cost efficiency.
+Studies in the raw ``mixed`` group need no special handling: each outcome is filed
+under its own tier. Manual downloads that no WWC page has been matched to have no
+findings.json; their outcomes come from the abstract and take their folder's tier.
+
+Model settings come from ``ExtractorConfig``. Uses prompt caching on the system
+message for cost efficiency.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import re
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -21,54 +34,96 @@ import anthropic
 from tenacity import RetryError, retry, stop_after_attempt, wait_exponential
 
 from .pdf_parser import ParsedStudy, TextChunk
-from .schema import StudyExtraction
+from .schema import OutcomeExtraction
 
 _PROMPTS_DIR = Path(__file__).parent.parent / "prompts"
 _SYSTEM_PROMPT = (_PROMPTS_DIR / "extractor_system.txt").read_text()
 _MERGE_PROMPT_TEMPLATE = (_PROMPTS_DIR / "extractor_merge.txt").read_text()
+_OUTCOMES_PROMPT_TEMPLATE = (_PROMPTS_DIR / "extractor_outcomes.txt").read_text()
 
 _MODEL = "claude-sonnet-4-6"
-_MAX_TOKENS_CHUNK = 1024
-_MAX_TOKENS_MERGE = 4096
+_ABSTRACT_MAX_CHARS = 8000
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
+STUDY_SUMMARY_DIR = "_studies"
+FINDINGS_FILE = "findings.json"
+ALL_TIERS = ["tier1", "tier2", "tier3", "tier4"]
+# Raw groups: tiers plus "mixed" (scraped studies whose outcomes carry different tiers)
+GROUPS = ALL_TIERS + ["mixed"]
+
+
+# ---------------------------------------------------------------------------
+# Model settings
+# ---------------------------------------------------------------------------
 
 @dataclass
 class ExtractorConfig:
-    """Model settings for extraction. The default reproduces the original Sonnet 4.6 run."""
+    """Model settings for extraction. The default reproduces the original Sonnet 4.6 run.
+
+    A chunk call asks for every target outcome at once, so its output ceiling is
+    ``min(max_tokens_chunk_cap, max_tokens_chunk_base + max_tokens_chunk_per_outcome * n)``.
+    """
 
     model: str = _MODEL
-    max_tokens_chunk: int = _MAX_TOKENS_CHUNK
-    max_tokens_merge: int = _MAX_TOKENS_MERGE
+    max_tokens_abstract: int = 2048
+    max_tokens_chunk_base: int = 512
+    max_tokens_chunk_per_outcome: int = 600
+    max_tokens_chunk_cap: int = 16000
+    max_tokens_merge: int = 4096
     effort: Optional[str] = None  # output_config.effort; None = not sent (model default)
     refusal_fallbacks: bool = False  # server-side fallback on refusals (beta)
     usage: Counter = field(default_factory=Counter)  # accumulated token usage
 
+    def chunk_max_tokens(self, n_outcomes: int) -> int:
+        return min(self.max_tokens_chunk_cap,
+                   self.max_tokens_chunk_base + self.max_tokens_chunk_per_outcome * n_outcomes)
+
     def describe(self) -> dict:
-        return {"model": self.model, "max_tokens_chunk": self.max_tokens_chunk,
-                "max_tokens_merge": self.max_tokens_merge, "effort": self.effort,
-                "refusal_fallbacks": self.refusal_fallbacks}
+        return {k: getattr(self, k) for k in (
+            "model", "max_tokens_abstract", "max_tokens_chunk_base",
+            "max_tokens_chunk_per_outcome", "max_tokens_chunk_cap", "max_tokens_merge",
+            "effort", "refusal_fallbacks")}
 
 
 DEFAULT_CONFIG = ExtractorConfig()
 # Sonnet 5.5 always reasons before answering; thinking tokens count against max_tokens,
-# so the output ceilings are raised to keep the JSON from being cut off.
-SONNET_55_CONFIG = ExtractorConfig(model="claude-sonnet-5-5", max_tokens_chunk=16000,
+# so the output ceilings are raised to keep the JSON from being cut off. 16k stays
+# under the SDK's limit for non-streaming requests.
+SONNET_55_CONFIG = ExtractorConfig(model="claude-sonnet-5-5", max_tokens_abstract=16000,
+                                   max_tokens_chunk_base=8000, max_tokens_chunk_cap=16000,
                                    max_tokens_merge=16000, effort="low",
                                    refusal_fallbacks=True)
 
 
+class UsageLimitReached(RuntimeError):
+    """The Anthropic account's spend limit was hit; further calls will fail."""
+
+
+def _is_usage_limit(exc: BaseException) -> bool:
+    if isinstance(exc, RetryError):  # tenacity wraps the last attempt's exception
+        exc = exc.last_attempt.exception() or exc
+    return isinstance(exc, anthropic.BadRequestError) and "usage limit" in str(exc).lower()
+
+
+def _client() -> anthropic.Anthropic:
+    api_key = os.environ.get("ANTHROPIC_API_KEY")
+    if not api_key:
+        raise EnvironmentError("ANTHROPIC_API_KEY is not set")
+    return anthropic.Anthropic(api_key=api_key)
+
+
 def _call(client: anthropic.Anthropic, config: ExtractorConfig, user_content: str,
-          max_tokens: int) -> str:
-    """One extraction request; returns the response text and records token usage."""
+          max_tokens: int, system: bool = True) -> str:
+    """One request; returns the response text and records token usage."""
     kwargs: dict = {
         "model": config.model,
         "max_tokens": max_tokens,
-        "system": [{"type": "text", "text": _SYSTEM_PROMPT,
-                    # Cache the static system prompt across calls (if long enough to cache).
-                    "cache_control": {"type": "ephemeral"}}],
         "messages": [{"role": "user", "content": user_content}],
     }
+    if system:
+        # Cache the (large, static) system prompt across calls.
+        kwargs["system"] = [{"type": "text", "text": _SYSTEM_PROMPT,
+                             "cache_control": {"type": "ephemeral"}}]
     if config.effort:
         kwargs["output_config"] = {"effort": config.effort}
     if config.refusal_fallbacks:
@@ -95,17 +150,13 @@ def _call(client: anthropic.Anthropic, config: ExtractorConfig, user_content: st
 def _parse_json_response(raw: str) -> dict:
     """Extract a JSON object from an LLM response, tolerating prose and fences."""
     raw = raw.strip()
-    # Fast path: already valid JSON
     try:
         return json.loads(raw)
     except json.JSONDecodeError:
         pass
-    # Strip markdown fences anywhere in the text
-    import re
     fence_match = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", raw, re.DOTALL)
     if fence_match:
         return json.loads(fence_match.group(1))
-    # Find the outermost {...} block
     start = raw.find("{")
     end = raw.rfind("}")
     if start != -1 and end != -1 and end > start:
@@ -113,43 +164,215 @@ def _parse_json_response(raw: str) -> dict:
     raise json.JSONDecodeError("No JSON object found in response", raw, 0)
 
 
-def _client() -> anthropic.Anthropic:
-    api_key = os.environ.get("ANTHROPIC_API_KEY")
-    if not api_key:
-        raise EnvironmentError("ANTHROPIC_API_KEY is not set")
-    return anthropic.Anthropic(api_key=api_key)
+# ---------------------------------------------------------------------------
+# Inputs
+# ---------------------------------------------------------------------------
+
+@dataclass
+class TargetOutcome:
+    """One outcome to extract metrics for, usually a WWC Findings row."""
+    outcome_id: str
+    label: str
+    tier: str
+    tier_source: str
+    finding: Optional[dict] = None
+
+    def describe(self) -> str:
+        if not self.finding:
+            return f"- outcome_id: {self.outcome_id}\n  description: {self.label}"
+        f = self.finding
+        parts = [
+            f"- outcome_id: {self.outcome_id}",
+            f"  measure: {f.get('outcome_measure')}",
+            f"  domain: {f.get('domain')}",
+            f"  timepoint: {f.get('period')}",
+            f"  sample: {f.get('sample')}",
+            f"  comparison: {f.get('comparison')}",
+        ]
+        return "\n".join(p for p in parts if not p.endswith(": None"))
+
+
+@dataclass
+class StudyInputs:
+    study_id: str
+    doc_path: Path
+    group: str                        # raw group folder (tier1..tier4 or mixed)
+    findings: Optional[dict] = None   # contents of findings.json
+
+
+def load_findings(doc_path: Path) -> Optional[dict]:
+    """findings.json of a scraped study folder; built from detail.html if missing."""
+    folder = doc_path.parent
+    if folder.parent.name != "scraped":
+        return None  # manual download in <tier>/studies/
+    path = folder / FINDINGS_FILE
+    if path.exists():
+        return json.loads(path.read_text())
+    detail = folder / "detail.html"
+    if not detail.exists():
+        return None
+    from .scraper.findings import classify
+
+    meta_path = folder / "metadata.json"
+    meta = json.loads(meta_path.read_text()) if meta_path.exists() else {}
+    print(f"  [NOTE] {folder.name}: no {FINDINGS_FILE}; parsed detail.html in memory "
+          f"(run scripts/run_scraper.py --findings-only to save it)")
+    return {"wwc_id": folder.name, "wwc_url": meta.get("wwc_url"),
+            **classify(detail.read_text(errors="replace"), wwc_study_id=folder.name,
+                       fallback_tier=meta.get("search_tier"))}
+
+
+def find_study_inputs(raw_dir: Path, groups: list[str]) -> list[StudyInputs]:
+    """Every study document of the given raw groups, paired with its findings.json.
+
+    Documents come from ``study_docs.study_documents``: scraped folders
+    (raw/<group>/scraped/<wwc_id>/, which hold findings.json) and manual downloads in
+    raw/<tier>/studies/ that no scraped folder holds a copy of (no findings).
+    """
+    from .study_docs import study_documents
+
+    inputs = []
+    for group in groups:
+        for study_id, path in study_documents(raw_dir, group):
+            inputs.append(StudyInputs(study_id, path, group, load_findings(path)))
+    return inputs
 
 
 # ---------------------------------------------------------------------------
-# Per-chunk extraction
+# Step 1 — count outcomes in the abstract
+# ---------------------------------------------------------------------------
+
+def abstract_text(parsed: ParsedStudy) -> str:
+    """Abstract chunk if the parser found one, else the text before the first heading."""
+    for wanted in ("abstract", "preamble"):
+        for chunk in parsed.chunks:
+            if chunk.section == wanted:
+                return chunk.text[:_ABSTRACT_MAX_CHARS]
+    return (parsed.chunks[0].text if parsed.chunks else parsed.full_text)[:_ABSTRACT_MAX_CHARS]
+
+
+@retry(stop=stop_after_attempt(3), wait=wait_exponential(multiplier=1, min=4, max=30))
+def _abstract_outcomes(client: anthropic.Anthropic, abstract: str,
+                       config: ExtractorConfig = DEFAULT_CONFIG) -> dict:
+    content = _OUTCOMES_PROMPT_TEMPLATE.replace("{{ABSTRACT}}", abstract)
+    return _parse_json_response(
+        _call(client, config, content, config.max_tokens_abstract, system=False))
+
+
+def outcome_count_check(abstract_result: Optional[dict], findings_count: Optional[int]) -> dict:
+    abstract_outcomes = (abstract_result or {}).get("outcomes") or []
+    abstract_count = (abstract_result or {}).get("n_outcomes")
+    if abstract_count is None and abstract_result is not None:
+        abstract_count = len(abstract_outcomes)
+    match = None
+    if abstract_count is not None and findings_count is not None:
+        match = int(abstract_count) == int(findings_count)
+    note = (abstract_result or {}).get("note")
+    if match is False:
+        note = (
+            f"abstract reports {abstract_count} outcome(s) but the WWC Findings tab "
+            f"has {findings_count}; extracted every Findings row"
+            + (f" | {note}" if note else "")
+        )
+    return {
+        "abstract_count": abstract_count,
+        "findings_count": findings_count,
+        "match": match,
+        "abstract_outcomes": abstract_outcomes,
+        "note": note,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Step 2 — target outcomes
+# ---------------------------------------------------------------------------
+
+def targets_from_findings(findings: dict) -> list[TargetOutcome]:
+    targets = []
+    for f in findings.get("outcomes", []):
+        if f.get("is_supplemental"):
+            continue
+        label = " | ".join(
+            str(x) for x in (f.get("outcome_measure"), f.get("period"), f.get("sample")) if x
+        )
+        targets.append(TargetOutcome(
+            outcome_id=f["outcome_id"],
+            label=label,
+            tier=f.get("evidence_tier") or "tier4",
+            tier_source=f.get("tier_source") or "findings_table",
+            finding=f,
+        ))
+    return targets
+
+
+def targets_from_abstract(abstract_result: dict, search_tier: str) -> list[TargetOutcome]:
+    """Fallback when there is no findings.json: the abstract's outcomes and the folder tier."""
+    from .scraper.findings import slugify
+
+    targets, used = [], set()
+    for o in abstract_result.get("outcomes") or []:
+        label = " | ".join(str(o.get(k)) for k in ("measure", "timepoint", "sample") if o.get(k))
+        base = slugify(label)
+        oid, i = base, 2
+        while oid in used:
+            oid, i = f"{base}-{i}", i + 1
+        used.add(oid)
+        targets.append(TargetOutcome(oid, label, search_tier, "search_tier"))
+    return targets or [TargetOutcome("primary", "primary outcome", search_tier, "search_tier")]
+
+
+# ---------------------------------------------------------------------------
+# Step 3 — per-chunk extraction (all targets at once) and per-outcome merge
 # ---------------------------------------------------------------------------
 
 @retry(stop=stop_after_attempt(3), wait=wait_exponential(multiplier=1, min=4, max=30))
-def _extract_chunk(client: anthropic.Anthropic, chunk: TextChunk, study_id: str,
-                   config: ExtractorConfig = DEFAULT_CONFIG) -> dict:
-    """Call the LLM to extract metrics from one text chunk."""
+def _extract_chunk(
+    client: anthropic.Anthropic,
+    chunk: TextChunk,
+    study_id: str,
+    targets: list[TargetOutcome],
+    config: ExtractorConfig = DEFAULT_CONFIG,
+) -> dict[str, dict]:
+    """Return {outcome_id: partial extraction} for one chunk."""
+    target_block = "\n".join(t.describe() for t in targets)
     user_content = (
         f"study_id: {study_id}\n"
         f"section: {chunk.section}\n\n"
-        f"{chunk.text}"
+        f"## TARGET OUTCOMES\n\n{target_block}\n\n"
+        f"## Study Text\n\n{chunk.text}"
     )
-    return _parse_json_response(_call(client, config, user_content, config.max_tokens_chunk))
+    parsed = _parse_json_response(
+        _call(client, config, user_content, config.chunk_max_tokens(len(targets))))
+    per_outcome = parsed.get("outcomes", parsed)
+    known = {t.outcome_id for t in targets}
+    return {k: v for k, v in per_outcome.items() if k in known and isinstance(v, dict)}
 
-
-# ---------------------------------------------------------------------------
-# Merge call
-# ---------------------------------------------------------------------------
 
 @retry(stop=stop_after_attempt(3), wait=wait_exponential(multiplier=1, min=4, max=30))
-def _merge_chunks(client: anthropic.Anthropic, chunk_jsons: list[dict], study_id: str,
-                  config: ExtractorConfig = DEFAULT_CONFIG) -> dict:
-    """Merge per-chunk extractions into a single reconciled JSON."""
-    formatted = json.dumps(chunk_jsons, indent=2)
-    user_content = _MERGE_PROMPT_TEMPLATE.replace("{{CHUNK_JSONS}}", formatted)
+def _merge_chunks(
+    client: anthropic.Anthropic,
+    chunk_jsons: list[dict],
+    target: TargetOutcome,
+    config: ExtractorConfig = DEFAULT_CONFIG,
+) -> dict:
+    """Merge per-chunk extractions for one outcome into a single reconciled JSON."""
+    user_content = (
+        _MERGE_PROMPT_TEMPLATE
+        .replace("{{OUTCOME}}", target.describe())
+        .replace("{{CHUNK_JSONS}}", json.dumps(chunk_jsons, indent=2))
+    )
     merged = _parse_json_response(_call(client, config, user_content, config.max_tokens_merge))
-    # Ensure study_id is preserved
-    merged["study_id"] = study_id
+    if "outcomes" in merged:
+        return merged.get("outcomes", {}).get(target.outcome_id, merged)
     return merged
+
+
+def output_path(extracted_dir: Path, tier: str, study_id: str, outcome_id: str) -> Path:
+    return extracted_dir / tier / f"{study_id}_{outcome_id}.json"
+
+
+def summary_path(extracted_dir: Path, study_id: str) -> Path:
+    return extracted_dir / STUDY_SUMMARY_DIR / f"{study_id}.json"
 
 
 # ---------------------------------------------------------------------------
@@ -159,105 +382,151 @@ def _merge_chunks(client: anthropic.Anthropic, chunk_jsons: list[dict], study_id
 def extract_study(
     parsed: ParsedStudy,
     out_dir: Path,
-    tier: str,
+    search_tier: str,
+    findings: Optional[dict] = None,
     config: ExtractorConfig = DEFAULT_CONFIG,
-) -> StudyExtraction | None:
-    """Run full extraction (chunks + merge) for one study. Returns parsed schema or None on error."""
+) -> list[OutcomeExtraction]:
+    """Run the per-outcome extraction for one study. Returns one record per outcome.
+
+    Raises UsageLimitReached if the account's API usage limit is hit.
+    """
     if parsed.is_empty:
-        print(f"  [SKIP] {parsed.study_id} — empty/near-empty PDF: {parsed.parse_error}")
-        return None
+        print(f"  [SKIP] {parsed.study_id} — empty/near-empty document: {parsed.parse_error}")
+        return []
 
     client = _client()
-    chunk_jsons: list[dict] = []
+    study_id = parsed.study_id
 
+    # Step 1–2: abstract outcome count vs. Findings
+    try:
+        abstract_result = _abstract_outcomes(client, abstract_text(parsed), config)
+    except Exception as exc:
+        if _is_usage_limit(exc):
+            raise UsageLimitReached(str(exc)) from exc
+        print(f"  [WARN] {study_id} — abstract outcome count failed: {exc}")
+        abstract_result = None
+
+    if findings:
+        targets = targets_from_findings(findings)
+    else:
+        print(f"  [WARN] {study_id} — no findings.json; using abstract outcomes and folder tier")
+        targets = targets_from_abstract(abstract_result or {}, search_tier)
+    if not targets:
+        print(f"  [SKIP] {study_id} — no outcomes to extract")
+        return []
+
+    check = outcome_count_check(abstract_result, len(targets) if findings else None)
+    if check["match"] is False:
+        print(f"  [MISMATCH] {study_id} — {check['note']}")
+
+    # Step 3: per-chunk, all outcomes at once
+    by_outcome: dict[str, list[dict]] = {t.outcome_id: [] for t in targets}
     for chunk in parsed.chunks:
         try:
-            result = _extract_chunk(client, chunk, parsed.study_id, config)
-            chunk_jsons.append(result)
+            result = _extract_chunk(client, chunk, study_id, targets, config)
         except Exception as exc:
             if _is_usage_limit(exc):
                 raise UsageLimitReached(str(exc)) from exc
             print(f"  [WARN] chunk extraction failed ({chunk.section}): {exc}")
+            continue
+        for oid, data in result.items():
+            by_outcome[oid].append({"section": chunk.section, **data})
 
-    if not chunk_jsons:
-        print(f"  [FAIL] {parsed.study_id} — all chunk extractions failed")
-        return None
+    # Step 4: per-outcome merge + write
+    records: list[OutcomeExtraction] = []
+    summary_outcomes = []
+    for target in targets:
+        chunk_jsons = by_outcome[target.outcome_id]
+        if not chunk_jsons:
+            print(f"  [FAIL] {study_id}/{target.outcome_id} — no chunk extractions")
+            continue
+        try:
+            merged = _merge_chunks(client, chunk_jsons, target, config)
+        except Exception as exc:
+            if _is_usage_limit(exc):
+                raise UsageLimitReached(str(exc)) from exc
+            print(f"  [FAIL] {study_id}/{target.outcome_id} — merge failed: {exc}")
+            continue
 
-    try:
-        merged = _merge_chunks(client, chunk_jsons, parsed.study_id, config)
-    except Exception as exc:
-        if _is_usage_limit(exc):
-            raise UsageLimitReached(str(exc)) from exc
-        print(f"  [FAIL] {parsed.study_id} — merge failed: {exc}")
-        return None
+        record = {
+            **merged,
+            "study_id": study_id,
+            "outcome_id": target.outcome_id,
+            "outcome_label": target.label,
+            "wwc_evidence_tier": target.tier,
+            "tier_source": target.tier_source,
+            "wwc_finding": target.finding,
+            "outcome_count_check": check,
+            "pdf_path": parsed.pdf_path,
+            "wwc_id": (findings or {}).get("wwc_id"),
+            "source_url": (findings or {}).get("wwc_url") or merged.get("source_url"),
+        }
+        path = output_path(out_dir, target.tier, study_id, target.outcome_id)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(record, indent=2))
+        summary_outcomes.append({
+            "outcome_id": target.outcome_id,
+            "tier": target.tier,
+            "path": str(path.relative_to(out_dir)),
+        })
 
-    # Write to disk
-    tier_dir = out_dir / tier
-    tier_dir.mkdir(parents=True, exist_ok=True)
-    out_path = tier_dir / f"{parsed.study_id}.json"
-    out_path.write_text(json.dumps(merged, indent=2))
+        try:
+            records.append(OutcomeExtraction.model_validate(record))
+        except Exception as exc:
+            print(f"  [WARN] schema validation failed for {path.name}: {exc}")
 
-    try:
-        return StudyExtraction.model_validate(merged)
-    except Exception as exc:
-        print(f"  [WARN] schema validation failed for {parsed.study_id}: {exc}")
-        return None
+    summary = summary_path(out_dir, study_id)
+    summary.parent.mkdir(parents=True, exist_ok=True)
+    summary.write_text(json.dumps({
+        "study_id": study_id,
+        "wwc_id": (findings or {}).get("wwc_id"),
+        "raw_group": search_tier,
+        "pdf_path": parsed.pdf_path,
+        "model": config.describe(),
+        "outcome_count_check": check,
+        "abstract_domains": (abstract_result or {}).get("domains"),
+        "outcomes": summary_outcomes,
+    }, indent=2))
 
-
-class UsageLimitReached(RuntimeError):
-    """The Anthropic account's spend limit was hit; further calls will fail."""
-
-
-def _is_usage_limit(exc: BaseException) -> bool:
-    if isinstance(exc, RetryError):  # tenacity wraps the last attempt's exception
-        exc = exc.last_attempt.exception() or exc
-    return isinstance(exc, anthropic.BadRequestError) and "usage limit" in str(exc).lower()
+    return records
 
 
 def extract_all(
     raw_dir: Path,
     extracted_dir: Path,
     tiers: list[str] | None = None,
+    study_ids: list[str] | None = None,
     skip_existing: bool = True,
-) -> dict[str, list[StudyExtraction]]:
-    """Run extraction for all studies in raw_dir. Returns tier → extractions.
+    config: ExtractorConfig = DEFAULT_CONFIG,
+) -> dict[str, list[OutcomeExtraction]]:
+    """Run extraction for all studies under raw_dir. Returns outcome tier → extractions.
 
-    With ``skip_existing`` (default), studies that already have
-    extracted/<tier>/<study_id>.json are not re-extracted. Stops early with
+    ``tiers`` selects raw groups (tier1..tier4, mixed; default: all); outputs are filed
+    by each outcome's own tier. With ``skip_existing`` (default), studies that already
+    have extracted/_studies/<study_id>.json are not re-extracted. Stops early with
     UsageLimitReached if the account's API usage limit is hit.
     """
     from .pdf_parser import parse_document
-    from .study_docs import study_documents
 
-    if tiers is None:
-        tiers = ["tier1", "tier2", "tier3", "tier4"]
+    groups = tiers or GROUPS
+    results: dict[str, list[OutcomeExtraction]] = {t: [] for t in ALL_TIERS}
 
-    results: dict[str, list[StudyExtraction]] = {}
-    for tier in tiers:
-        tier_raw = raw_dir / tier
-        if not tier_raw.exists():
+    inputs = [i for i in find_study_inputs(raw_dir, groups)
+              if not study_ids or i.study_id in study_ids]
+    todo = [i for i in inputs
+            if not (skip_existing and summary_path(extracted_dir, i.study_id).exists())]
+    print(f"{len(inputs)} study documents, {len(inputs) - len(todo)} already extracted, "
+          f"{len(todo)} to extract")
+
+    for n, inp in enumerate(todo, 1):
+        print(f"[{inp.group} {n}/{len(todo)}] {inp.study_id}", flush=True)
+        if inp.findings is None and inp.group == "mixed":
+            print(f"  [SKIP] {inp.study_id} — mixed study without findings.json")
             continue
+        parsed = parse_document(inp.doc_path, study_id=inp.study_id)
+        for rec in extract_study(parsed, extracted_dir, inp.group, inp.findings, config):
+            results.setdefault(rec.wwc_evidence_tier or "tier4", []).append(rec)
 
-        extractions: list[StudyExtraction] = []
-        # Manual downloads in studies/ plus documents in the scraper's scraped/<wwc_id>/
-        # folders (de-duplicated); data/rejected/ is never used.
-        docs = study_documents(raw_dir, tier)
-        if not docs:
-            print(f"  [SKIP] {tier} — no study documents")
-            continue
-
-        todo = [(sid, p) for sid, p in docs
-                if not (skip_existing and (extracted_dir / tier / f"{sid}.json").exists())]
-        print(f"{tier}: {len(docs)} study documents, {len(docs) - len(todo)} already "
-              f"extracted, {len(todo)} to extract")
-        for i, (study_id, doc_path) in enumerate(todo, 1):
-            print(f"  [{tier} {i}/{len(todo)}] {study_id}", flush=True)
-            parsed = parse_document(doc_path, study_id=study_id)
-            extraction = extract_study(parsed, extracted_dir, tier)
-            if extraction:
-                extractions.append(extraction)
-
-        results[tier] = extractions
-        print(f"{tier}: extracted {len(extractions)} studies")
-
+    for tier, recs in results.items():
+        print(f"{tier}: {len(recs)} outcome extractions")
     return results

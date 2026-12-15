@@ -9,7 +9,8 @@ Where a study goes is decided from the outcome-level ESSA tiers on its WWC page
 
     data/raw/<group>/scraped/<wwc_id>/
         <ERIC-ID|wwc<id>|manual name>.pdf|.html   the study document (pipeline input)
-        outcomes.json                              outcome descriptions + ESSA tiers
+        findings.json                              one entry per WWC outcome with its
+                                                   ESSA tier (extraction targets)
         detail.html                                WWC review page
         metadata.json                              provenance + every URL tried
     data/rejected/<wwc_id>/                        same, minus the study document
@@ -22,7 +23,7 @@ Manually downloaded files in ``data/raw/<tier>/studies/`` are never moved or mod
 when a WWC page matches one, a copy goes into the study's ``scraped/`` folder.
 
     data/raw/scrape_manifest.csv        one row per study (scraped and rejected)
-    data/raw/outcome_ratings.json       all studies' outcome-level tier ratings
+    data/raw/outcome_ratings.json       all studies' findings.json in one file
     data/rejected/rejected_studies.csv  rejected studies with URLs for manual download
 """
 
@@ -64,7 +65,7 @@ from .wwc import (
 TARGET_PER_TIER = 50
 DONE_STATUSES = {"saved", "saved_alternate", "manual_download"}
 DOC_SUFFIXES = {".pdf", ".html"}
-OUTCOMES_FILE = "outcomes.json"
+FINDINGS_FILE = "findings.json"
 
 
 def _sha256(data: bytes) -> str:
@@ -132,6 +133,7 @@ class Scraper:
     def __init__(self, data_dir: Path, *, use_llm: Optional[bool] = None,
                  use_agent: Optional[bool] = None, accept_alternates: bool = True,
                  retry_failed: bool = False, refresh: bool = False,
+                 include_supplemental: bool = False,
                  log: Callable[[str], None] = print):
         have_key = llm_available()
         self.use_llm = have_key if use_llm is None else (use_llm and have_key)
@@ -142,12 +144,14 @@ class Scraper:
         self.accept_alternates = accept_alternates
         self.retry_failed = retry_failed
         self.refresh = refresh
+        self.include_supplemental = include_supplemental
         self.log = log
         self.fetcher = Fetcher()
         self.resolver = Resolver(self.fetcher, use_llm=self.use_llm, log=log)
         self._agent = None
         self._existing: Optional[ExistingStudies] = None
         self._reconciled = False
+        self._reparse = False
 
     @property
     def agent(self):
@@ -219,16 +223,23 @@ class Scraper:
         return self._accept(folder, meta, status, f"{acc.eric_id or 'wwc' + study.wwc_id}{ext}",
                             acc.content)
 
-    @staticmethod
-    def _apply_classification(folder: Path, meta: dict, study: dict, html: str) -> str:
-        """Write outcomes.json and record the placement in the metadata."""
-        result = classify(html)
-        payload = {"wwc_id": study.get("wwc_id"), "title": study.get("title"),
-                   "citation": study.get("citation"), "wwc_url": study.get("url"),
-                   **result}
-        (folder / OUTCOMES_FILE).write_text(json.dumps(payload, indent=2))
+    def _apply_classification(self, folder: Path, meta: dict, study: dict, html: str) -> str:
+        """Write findings.json and record the placement in the metadata."""
+        wwc_id = study.get("wwc_id") or folder.name
+        result = classify(html, wwc_study_id=wwc_id, fallback_tier=meta.get("search_tier"),
+                          include_supplemental=self.include_supplemental)
+        payload = {"wwc_id": wwc_id, "title": study.get("title"),
+                   "citation": study.get("citation"),
+                   "wwc_url": study.get("url") or meta.get("wwc_url"),
+                   "eric_ids": study.get("eric_ids") or [],
+                   "search_tier": meta.get("search_tier"), **result}
+        (folder / FINDINGS_FILE).write_text(json.dumps(payload, indent=2))
+        for w in result["warnings"]:
+            if not w.startswith("page has"):
+                self.log(f"    [WARN] WWC {wwc_id}: {w}")
         meta.update(group=result["group"], outcome_tiers=result["outcome_tiers"],
-                    tier_counts=result["tier_counts"],
+                    tier_counts={t: n for t, n in result["tier_counts"].items() if n},
+                    n_outcomes=result["n_outcomes"], review=result["review"],
                     placement_basis=result["decision_basis"])
         return result["group"]
 
@@ -319,17 +330,20 @@ class Scraper:
             self.fetcher.clear_cache()
 
     # -- folders from earlier runs / scraper versions ----------------------
-    def reconcile(self) -> None:
+    def reconcile(self, reparse: bool = False) -> None:
         """Bring existing folders into the current layout, offline.
 
         * scraped folders without a study document get their manual copy / alternate
           filled in, or are moved to data/rejected/
-        * every scraped and rejected folder gets outcomes.json from its detail.html,
+        * every scraped and rejected folder gets findings.json from its detail.html,
           and scraped folders are moved to the group folder their outcomes call for
+        * ``reparse``: rebuild findings.json for every folder, even where it exists
+          (after a parser change); no network access
         """
-        if self._reconciled:
+        if self._reconciled and not reparse:
             return
         self._reconciled = True
+        self._reparse = reparse
         for folder in sorted(self.raw_dir.glob("*/scraped/*")):
             if folder.is_dir():
                 self._reconcile_document(folder)
@@ -339,7 +353,7 @@ class Scraper:
         for folder in sorted(self.rejected_dir.glob("*")) if self.rejected_dir.exists() else []:
             if folder.is_dir() and (folder / "detail.html").exists():
                 meta = _read_meta(folder)
-                if not (folder / OUTCOMES_FILE).exists() or "group" not in meta:
+                if reparse or not (folder / FINDINGS_FILE).exists() or "group" not in meta:
                     meta.setdefault("search_tier", meta.pop("tier", None))
                     self._apply_classification(folder, meta, meta.get("study", {}),
                                                (folder / "detail.html").read_text())
@@ -381,12 +395,12 @@ class Scraper:
                                             f"records place it in different groups "
                                             f"({', '.join(sorted(groups))})")
                 self._write_meta(folder, meta)
-                outcomes_path = folder / OUTCOMES_FILE
-                if outcomes_path.exists():
-                    outcomes = json.loads(outcomes_path.read_text())
-                    outcomes.update(group="mixed", outcome_group=outcomes.get("group"),
+                findings_path = folder / FINDINGS_FILE
+                if findings_path.exists():
+                    findings = json.loads(findings_path.read_text())
+                    findings.update(group="mixed", outcome_group=findings.get("group"),
                                     decision_basis=meta["placement_basis"])
-                    outcomes_path.write_text(json.dumps(outcomes, indent=2))
+                    findings_path.write_text(json.dumps(findings, indent=2))
                 dest = self.scraped_dir("mixed", folder.name)
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 if dest.exists():
@@ -427,7 +441,8 @@ class Scraper:
 
     def _reconcile_group(self, folder: Path) -> None:
         meta = _read_meta(folder)
-        if (folder / OUTCOMES_FILE).exists() and meta.get("group") == folder.parent.parent.name:
+        if (not self._reparse and (folder / FINDINGS_FILE).exists()
+                and meta.get("group") == folder.parent.parent.name):
             return
         if not (folder / "detail.html").exists():
             return
@@ -601,10 +616,10 @@ def write_manifests(data_dir: Path) -> None:
             writer.writeheader()
             writer.writerows(rows)
 
-    # All outcome-level ratings in one file, for later outcome-level classification
+    # All studies' findings.json in one file, for outcome-level analysis
     studies = []
     for folder in scraped + rejected:
-        path = folder / OUTCOMES_FILE
+        path = folder / FINDINGS_FILE
         if path.exists():
             m = _read_meta(folder)
             studies.append({"folder": str(folder), "status": m.get("status"),
@@ -654,14 +669,16 @@ def scrape_studies(wwc_ids: list[str], data_dir: Path, **kwargs) -> list[dict]:
     return out
 
 
-def reconcile(data_dir: Path, match_manual: bool = False, **kwargs) -> None:
+def reconcile(data_dir: Path, match_manual: bool = False, reparse: bool = False,
+              **kwargs) -> None:
     """Re-file existing folders by outcome tiers (offline) and refresh the manifests.
 
-    With ``match_manual``, also look up the WWC page of every manual download and file
-    it accordingly (fetches WWC pages only; no downloads, no LLM calls).
+    With ``reparse``, findings.json is rebuilt from every saved detail.html even where
+    it exists. With ``match_manual``, also look up the WWC page of every manual download
+    and file it accordingly (fetches WWC pages only; no downloads, no LLM calls).
     """
     scraper = Scraper(data_dir, use_llm=False, **kwargs)
-    scraper.reconcile()
+    scraper.reconcile(reparse=reparse)
     if match_manual:
         scraper.match_manual()
     scraper.resolve_paper_conflicts()

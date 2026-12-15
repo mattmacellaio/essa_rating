@@ -1,7 +1,9 @@
 """LLM-as-judge validation — Step 2.4.
 
-Sends each merged extraction + original study text to a second LLM call
-that audits every field and emits a structured validation verdict.
+Sends each per-outcome extraction (extracted/<tier>/<study_id>_<outcome_id>.json)
+plus the original study text to a second LLM call that audits every field for
+that outcome and emits a structured validation verdict. Validated records keep
+the same <tier>/<file name> layout under validated/.
 
 Studies with overall_verdict == "fail" are excluded from training;
 "flag" studies are included but logged.
@@ -43,7 +45,15 @@ def _run_judge(
     extraction_json: dict,
 ) -> dict:
     """Send study text + extraction to the judge; return raw parsed JSON."""
+    finding = extraction_json.get("wwc_finding") or {}
+    target = "\n".join(
+        f"- {k}: {finding.get(k)}"
+        for k in ("outcome_measure", "domain", "period", "sample", "comparison")
+        if finding.get(k)
+    ) or f"- {extraction_json.get('outcome_label') or extraction_json.get('outcome_id')}"
     user_content = (
+        "## Target Outcome\n\n"
+        f"outcome_id: {extraction_json.get('outcome_id')}\n{target}\n\n"
         "## Original Study Text\n\n"
         f"{study_text}\n\n"
         "## Extractor Output (to validate)\n\n"
@@ -64,12 +74,9 @@ def _run_judge(
         messages=[{"role": "user", "content": user_content}],
     )
 
-    raw = response.content[0].text.strip()
-    if raw.startswith("```"):
-        raw = raw.split("```")[1]
-        if raw.startswith("json"):
-            raw = raw[4:]
-    return json.loads(raw)
+    from .extractor import _parse_json_response
+
+    return _parse_json_response(response.content[0].text)
 
 
 # ---------------------------------------------------------------------------
@@ -127,20 +134,52 @@ def validate_study(
     return validated
 
 
+def _study_text(record: dict, raw_dir: Path, cache: dict[str, str]) -> str:
+    """Full text of the document an extraction came from (cached per document).
+
+    Uses the record's pdf_path (PDF or HTML); falls back to looking the study id up
+    among every raw group's documents, since extracted/<tier>/ is the outcome's tier,
+    not the folder the document sits in.
+    """
+    from .pdf_parser import parse_document
+    from .study_docs import GROUPS, find_study_document
+
+    study_id = record.get("study_id", "")
+    candidates = [Path(record["pdf_path"])] if record.get("pdf_path") else []
+    for pdf_path in candidates:
+        key = str(pdf_path)
+        if key in cache:
+            return cache[key]
+        if pdf_path.exists():
+            cache[key] = parse_document(pdf_path, study_id).full_text
+            return cache[key]
+    if study_id in cache:
+        return cache[study_id]
+    for group in GROUPS:
+        doc_path = find_study_document(raw_dir, group, study_id)
+        if doc_path is not None:
+            cache[study_id] = parse_document(doc_path, study_id).full_text
+            return cache[study_id]
+    cache[study_id] = ""
+    return ""
+
+
 def validate_all(
     raw_dir: Path,
     extracted_dir: Path,
     validated_dir: Path,
     tiers: list[str] | None = None,
 ) -> dict[str, list[ValidatedStudy]]:
-    """Validate all extractions. Returns tier → validated studies."""
-    from .pdf_parser import parse_document
-    from .study_docs import find_study_document
+    """Validate all per-outcome extractions. Returns outcome tier → validated records.
 
+    ``tiers`` here are outcome tiers (the folders under extracted/).
+    """
     if tiers is None:
         tiers = ["tier1", "tier2", "tier3", "tier4"]
 
+    validated_dir.mkdir(parents=True, exist_ok=True)
     flag_log = validated_dir / FLAG_LOG_NAME
+    text_cache: dict[str, str] = {}
 
     results: dict[str, list[ValidatedStudy]] = {}
     for tier in tiers:
@@ -150,14 +189,8 @@ def validate_all(
 
         validated_studies: list[ValidatedStudy] = []
         for json_path in sorted(tier_extracted.glob("*.json")):
-            study_id = json_path.stem
-            doc_path = find_study_document(raw_dir, tier, study_id)
-
-            if doc_path is not None:
-                parsed = parse_document(doc_path, study_id)
-                study_text = parsed.full_text
-            else:
-                study_text = ""
+            record = json.loads(json_path.read_text())
+            study_text = _study_text(record, raw_dir, text_cache)
 
             result = validate_study(
                 study_text=study_text,
@@ -170,6 +203,6 @@ def validate_all(
                 validated_studies.append(result)
 
         results[tier] = validated_studies
-        print(f"{tier}: {len(validated_studies)} studies passed validation")
+        print(f"{tier}: {len(validated_studies)} outcomes passed validation")
 
     return results

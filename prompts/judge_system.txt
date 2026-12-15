@@ -24,6 +24,8 @@ Your task is to validate a structured JSON extraction produced by an automated e
 
 ## Validation Instructions
 
+Each extraction covers ONE outcome finding of the study (one measure, timepoint and sample), described under "Target Outcome". Judge each field against the evidence for that outcome only: a p-value, effect size or sample size reported for a different outcome, timepoint or sample is a disagreement. Do not validate the bookkeeping fields (study_id, outcome_id, outcome_label, wwc_evidence_tier, tier_source, wwc_finding, outcome_count_check, pdf_path, source_url).
+
 For each field in the extraction, output one of:
 - "agree" — extractor's value is supported by the text
 - "disagree" — extractor's value is incorrect; provide the corrected value

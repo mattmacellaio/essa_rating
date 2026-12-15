@@ -7,7 +7,8 @@ document before it is stored. See ``pipeline.py`` for the storage layout.
 Modules:
     http      polite fetching, block detection
     wwc       WWC search/study page parsing
-    findings  outcome-level ESSA tiers and study placement (tierN / mixed)
+    findings  per-outcome ESSA tiers from the WWC Findings tab (findings.json) and
+              study placement (tierN / mixed)
     sources   ERIC / OpenAlex lookups, landing-page link discovery
     validate  "is this the WWC-reviewed study?" heuristics + optional Claude check
     resolver  deterministic candidate exploration
@@ -15,7 +16,7 @@ Modules:
     pipeline  orchestration, storage, manifests
 """
 
-from .findings import classify
+from .findings import classify, parse_findings, parse_wwc_study_id
 from .pipeline import (
     Scraper,
     reconcile,
@@ -26,5 +27,5 @@ from .pipeline import (
 )
 from .wwc import SEARCH_URLS
 
-__all__ = ["SEARCH_URLS", "Scraper", "classify", "reconcile", "scrape_all", "scrape_studies",
-           "scrape_tier", "write_manifests"]
+__all__ = ["SEARCH_URLS", "Scraper", "classify", "parse_findings", "parse_wwc_study_id",
+           "reconcile", "scrape_all", "scrape_studies", "scrape_tier", "write_manifests"]

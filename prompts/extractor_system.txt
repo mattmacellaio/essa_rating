@@ -36,30 +36,38 @@ Your task is to extract structured metrics from education research studies so th
 
 ## Extraction Instructions
 
-For each field below, extract the value from the study text. If a field cannot be determined from the text, set it to null and add an explanation in extractor_notes.
+A study often reports several outcome findings (different measures, timepoints or samples), and each one is rated on its own. You will be given a list of TARGET OUTCOMES. Extract the fields below separately for each target outcome, using only the evidence that applies to that outcome:
 
-Be precise: do not infer beyond what is explicitly stated in the text. When a field is ambiguous, set extraction_confidence to "low" and explain in extractor_notes.
+- p_value, effect_size, confidence_interval, stat_significant_positive_effect, positive_effect_direction: for that exact measure, timepoint and sample.
+- student_n, is_multi_site, clustering_level, clustering_matches_analysis: for the analytic sample behind that outcome (e.g. the Louisiana sample only, if the outcome is a Louisiana finding).
+- study_design, is_well_conducted, outcome_measures, primary_outcome_is_standardized: as they apply to that outcome.
+
+If a field cannot be determined from the text for that outcome, set it to null and add an explanation in that outcome's extractor_notes. If the text says nothing about a target outcome, return that outcome with every field null.
+
+Be precise: do not infer beyond what is explicitly stated in the text, and do not copy a number from one outcome to another. When a field is ambiguous, set extraction_confidence to "low" and explain in extractor_notes.
 
 ## Output Format
 
-Return ONLY a valid JSON object matching this schema — no prose, no markdown fences:
+Return ONLY a valid JSON object — no prose, no markdown fences — with one entry per target outcome, keyed by its outcome_id:
 
 {
-  "study_id": "<string — use filename or URL slug>",
-  "source_url": "<string or null>",
-  "study_design": "<RCT | QED | Correlational | Unknown>",
-  "is_well_conducted": <true | false | null>,
-  "outcome_measures": ["state_test" | "national_standardized_test" | "other"],
-  "primary_outcome_is_standardized": <true | false | null>,
-  "stat_significant_positive_effect": <true | false | null>,
-  "p_value": <number or null>,
-  "effect_size": <number or null>,
-  "confidence_interval": [<lower>, <upper>] or null,
-  "clustering_level": "<student | class | school | district | Unknown>",
-  "clustering_matches_analysis": <true | false | null>,
-  "is_multi_site": <true | false | null>,
-  "student_n": <integer or null>,
-  "positive_effect_direction": <true | false | null>,
-  "extraction_confidence": "<high | medium | low>",
-  "extractor_notes": "<string or null>"
+  "outcomes": {
+    "<outcome_id>": {
+      "study_design": "<RCT | QED | Correlational | Unknown>",
+      "is_well_conducted": <true | false | null>,
+      "outcome_measures": ["state_test" | "national_standardized_test" | "other"],
+      "primary_outcome_is_standardized": <true | false | null>,
+      "stat_significant_positive_effect": <true | false | null>,
+      "p_value": <number or null>,
+      "effect_size": <number or null>,
+      "confidence_interval": [<lower>, <upper>] or null,
+      "clustering_level": "<student | class | school | district | Unknown>",
+      "clustering_matches_analysis": <true | false | null>,
+      "is_multi_site": <true | false | null>,
+      "student_n": <integer or null>,
+      "positive_effect_direction": <true | false | null>,
+      "extraction_confidence": "<high | medium | low>",
+      "extractor_notes": "<string or null>"
+    }
+  }
 }
