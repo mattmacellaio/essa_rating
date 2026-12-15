@@ -19,6 +19,8 @@ from src.validator import validate_all
 
 DATA_DIR = Path(__file__).parent.parent / "data"
 ALL_TIERS = ["tier1", "tier2", "tier3", "tier4"]
+# "mixed" = studies whose WWC outcomes carry different tiers (opt-in: --tiers mixed)
+GROUPS = ALL_TIERS + ["mixed"]
 
 
 def main():
@@ -26,7 +28,7 @@ def main():
     parser.add_argument(
         "--tiers",
         nargs="+",
-        choices=ALL_TIERS,
+        choices=GROUPS,
         default=ALL_TIERS,
     )
     args = parser.parse_args()

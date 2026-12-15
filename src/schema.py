@@ -36,10 +36,10 @@ class OutcomeMeasure(str, Enum):
 
 
 class ESSATier(str, Enum):
-    TIER1 = "Tier1"
-    TIER2 = "Tier2"
-    TIER3 = "Tier3"
-    TIER4_DOES_NOT_MEET = "Tier4_DoesNotMeet"
+    TIER1 = "tier1"
+    TIER2 = "tier2"
+    TIER3 = "tier3"
+    NO_RATING = "tier4"
 
 
 # ---------------------------------------------------------------------------

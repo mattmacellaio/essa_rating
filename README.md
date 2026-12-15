@@ -49,6 +49,13 @@ Optional: override the judge model (defaults to claude-opus-4-7):
 ESSA_JUDGE_MODEL=claude-sonnet-4-6
 ```
 
+The scraper's document check and search agent default to claude-opus-5-5:
+```bash
+ESSA_SCRAPER_MODEL=claude-opus-5-5        # document check (and agent, unless overridden)
+ESSA_SCRAPER_AGENT_MODEL=claude-opus-5-5  # search agent only
+OPENALEX_MAILTO=you@example.org           # optional: OpenAlex "polite pool" contact
+```
+
 ## Running the Pipeline
 
 Run each step in order:
@@ -56,9 +63,19 @@ Run each step in order:
 ```bash
 # 1. Scrape WWC (50 studies × 4 tiers = 200 total)
 python scripts/run_scraper.py
-# issues here: 
-# 1. not downloading the right PDfs. get these manually
-# 2. some studies have multiple measures included
+#   --study 95266 --study 95251   specific WWC study IDs
+#   --no-llm                      heuristic validation only (no Claude calls)
+#   --exact-only                  only the exact cited manuscript (no working-paper versions)
+#   --retry-failed                re-try studies in data/rejected/
+#   --reconcile-only              re-file existing folders + manual PDFs by WWC outcome
+#                                 tiers (reads WWC pages only; downloads nothing)
+# Placement comes from the outcome-level ESSA tiers on each WWC page: all rated outcomes
+# share a tier -> data/raw/<tier>/; different tiers -> data/raw/mixed/. Main findings
+# without an ESSA tier count as tier4; supplemental (subgroup) findings are recorded
+# but not used. A study page whose research study can't be obtained (e.g. the publisher
+# blocks scripts) is moved to data/rejected/<wwc_id>/ and skipped on later runs. To
+# recover one: put its PDF in data/raw/<tier>/studies/ and run with --retry-failed.
+# known issue: some studies have multiple measures included
 
 # 2. Extract metrics from PDFs via LLM
 python scripts/run_extraction.py
@@ -76,17 +93,25 @@ python scripts/run_classifier.py
 python scripts/run_classifier.py --holdout
 ```
 
-All scripts accept `--tiers tier1 tier2 ...` to run on a subset of tiers.
+All scripts accept `--tiers tier1 tier2 ...` to run on a subset of tiers. Extraction and
+validation also accept `--tiers mixed`; the feature/classifier steps use tier1–tier4 only.
 
 ## Directory Layout
 
 ```
 data/
-  raw/<tier>/<study_id>/
-    detail.html         # WWC detail page
-    source.pdf          # or source_link.txt
-    metadata.json
-  extracted/<tier>/<study_id>.json    # LLM extraction output
+  raw/<tier>/studies/*.pdf            # manually downloaded studies (never modified)
+  raw/<group>/scraped/<wwc_id>/       # group = tier1..tier4 (all rated outcomes share
+                                      #   that tier) or mixed (outcomes differ)
+    <ERIC-ID|wwc<id>>.pdf|.html       #   the study (copy of the manual file if matched)
+    outcomes.json                     #   every WWC outcome with its ESSA tier
+    detail.html                       #   WWC review page
+    metadata.json                     #   provenance, validation result, every URL tried
+  raw/scrape_manifest.csv             # one row per WWC study (scraped + rejected)
+  raw/outcome_ratings.json            # all studies' outcome-level tier ratings
+  rejected/<wwc_id>/                  # WWC pages whose study could not be obtained
+  rejected/rejected_studies.csv       #   with reasons and URLs to download by hand
+  extracted/<group>/<study_id>.json   # LLM extraction output
   validated/<tier>/<study_id>.json    # judge-validated output
   validated/flagged_studies.txt       # "flag" verdict studies (included but logged)
   splits/{train,test,holdout}/
@@ -95,7 +120,14 @@ data/
 
 src/
   schema.py             # Pydantic models
-  scraper.py            # WWC scraper (Steps 2.1–2.2)
+  scraper/              # WWC scraper (Steps 2.1–2.2)
+    wwc.py              #   WWC search + study page parsing
+    findings.py         #   outcome-level ESSA tiers -> tier / mixed placement
+    sources.py          #   ERIC / OpenAlex lookups, landing-page link discovery
+    validate.py         #   "is this the WWC-reviewed study?" heuristics + Claude check
+    resolver.py         #   deterministic source exploration
+    agent.py            #   Claude tool-use agent for studies the resolver can't resolve
+    pipeline.py         #   orchestration, storage, manifests
   pdf_parser.py         # pdfplumber + semantic chunker
   extractor.py          # LLM extraction + merge (Step 2.3)
   validator.py          # LLM-as-judge (Step 2.4)

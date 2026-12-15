@@ -134,7 +134,8 @@ def validate_all(
     tiers: list[str] | None = None,
 ) -> dict[str, list[ValidatedStudy]]:
     """Validate all extractions. Returns tier → validated studies."""
-    from .pdf_parser import parse_pdf
+    from .pdf_parser import parse_document
+    from .study_docs import find_study_document
 
     if tiers is None:
         tiers = ["tier1", "tier2", "tier3", "tier4"]
@@ -150,10 +151,10 @@ def validate_all(
         validated_studies: list[ValidatedStudy] = []
         for json_path in sorted(tier_extracted.glob("*.json")):
             study_id = json_path.stem
-            pdf_path = raw_dir / tier / "studies" / f"{study_id}.pdf"
+            doc_path = find_study_document(raw_dir, tier, study_id)
 
-            if pdf_path.exists():
-                parsed = parse_pdf(pdf_path, study_id)
+            if doc_path is not None:
+                parsed = parse_document(doc_path, study_id)
                 study_text = parsed.full_text
             else:
                 study_text = ""
