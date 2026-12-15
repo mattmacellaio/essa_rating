@@ -1,0 +1,79 @@
+{
+  "best_model": "logistic_regression",
+  "best_test_macro_f1": 0.26666666666666666,
+  "holdout_metrics": {
+    "split": "holdout",
+    "macro_f1": 0.8333333333333333,
+    "classification_report": {
+      "tier1": {
+        "precision": 0.5,
+        "recall": 1.0,
+        "f1-score": 0.6666666666666666,
+        "support": 1.0
+      },
+      "tier2": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1-score": 1.0,
+        "support": 1.0
+      },
+      "tier3": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1-score": 1.0,
+        "support": 2.0
+      },
+      "tier4": {
+        "precision": 1.0,
+        "recall": 0.5,
+        "f1-score": 0.6666666666666666,
+        "support": 2.0
+      },
+      "accuracy": 0.8333333333333334,
+      "macro avg": {
+        "precision": 0.875,
+        "recall": 0.875,
+        "f1-score": 0.8333333333333333,
+        "support": 6.0
+      },
+      "weighted avg": {
+        "precision": 0.9166666666666666,
+        "recall": 0.8333333333333334,
+        "f1-score": 0.8333333333333334,
+        "support": 6.0
+      }
+    },
+    "confusion_matrix": [
+      [
+        1,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        1,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        2,
+        0
+      ],
+      [
+        1,
+        0,
+        0,
+        1
+      ]
+    ],
+    "class_labels": [
+      "tier1",
+      "tier2",
+      "tier3",
+      "tier4"
+    ]
+  }
+}

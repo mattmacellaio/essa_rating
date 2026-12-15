@@ -176,6 +176,34 @@ results/
   holdout_results.json  # written only after --holdout flag
 ```
 
+## Status of the `data/` folders (as of 2026-12-15)
+
+The layout above is what the current code reads and writes. The `data/` folder on disk
+also holds outputs from earlier, **per-study** versions of the pipeline (one extraction
+per study, before outcomes were rated separately). None of `data/` except the two CSVs
+at its top level is in git.
+
+| Path | Status | What it is |
+|---|---|---|
+| `raw/<group>/scraped/<wwc_id>/` | **Active** | Scraper output and the input to extraction. `findings.json` is current. |
+| `raw/<group>/scraped/<wwc_id>/outcomes.json` | Legacy, unused | Written by the earlier outcome parser and replaced by `findings.json`. No code reads it; safe to delete. |
+| `raw/<tier>/studies/` | **Active** (input) | Hand-downloaded studies, labelled by their folder. Never moved or modified. When the scraper matches one to a WWC page, it copies the file into that page's `scraped/` folder, and extraction uses the copy. |
+| `raw/scrape_manifest.csv`, `raw/outcome_ratings.json` | **Active** | Rewritten on every scraper run. |
+| `rejected/` | **Active** (scraper state) | WWC pages whose study couldn't be downloaded. The scraper skips them unless you pass `--retry-failed`. `rejected_studies.csv` lists URLs to download by hand. |
+| `extracted/<tier>/<study_id>.json` (incl. `extracted/mixed/`) | Legacy | Per-study Sonnet 4.6 extractions (Nov 2026), filed by the study's raw group. The per-outcome extractor ignores them. Its skip-existing check looks only at `extracted/_studies/`, so they don't block a new run. **Move them out before running `run_validation.py`**: validation reads every `*.json` in `extracted/<tier>/` and would judge them as outcome records. |
+| `extracted/<tier>/<study_id>_<outcome_id>.json`, `extracted/_studies/` | **Active** (not created yet) | Per-outcome extraction output. Created on the first run of `run_extraction.py`. |
+| `validated/` | Legacy | Per-study judge output from the first evaluation (Jun 2026, about 38 studies), including `validated/mixed/`. Replaced when validation runs on per-outcome extractions. |
+| `splits/` | Legacy | Train/test/holdout parquet files built from the per-study `validated/` set, so one row per study. Overwritten by `run_features.py`. |
+| `features_validation.csv` | Legacy (tracked) | Per-study feature matrix (`file_name` column, one row per study). Labels come from outcome-based placement. `run_features.py` overwrites it with per-outcome rows (`study_id`, `outcome_id`). |
+| `features_validationtier1-3.csv` | Legacy snapshot (tracked) | Features from the June run on tier1–3 only, kept to compare against the run that included tier4. No script writes it. |
+| `extracted55/` | Legacy, finished | Per-study Sonnet 4.6 vs 5.5 comparison (9 studies; see `summary.md`). Kept as a record. The current `compare_models.py` doesn't write here. |
+| `extracted55_outcomes/` | **Active** (not created yet) | Output of the per-outcome `compare_models.py`. It needs a per-outcome Sonnet 4.6 baseline in `extracted/_studies/` first. |
+
+To start from a clean per-outcome evaluation:
+
+1. Move `extracted/`, `validated/` and `splits/` aside, e.g. to `data/legacy_per_study/`.
+2. Run extraction, validation and features again.
+
 ## Models
 
 | Model | Use |
